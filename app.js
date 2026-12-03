@@ -37,16 +37,34 @@
     setTimeout(() => { t.classList.remove("show"); setTimeout(() => t.remove(), 300); }, 3500);
   }
 
-  function topbar(title, { back, actions } = {}) {
+  function topbar(title, { back, actions, sub } = {}) {
     return h("header", { class: "bar" },
       back ? h("button", { class: "iconbtn", "aria-label": "Back", onclick: () => (history.length > 1 ? history.back() : go("#/")) }, icon("back")) : null,
-      h("h1", {}, title),
+      h("div", { class: "titles" }, h("h1", {}, title), sub ? h("div", { class: "barsub" }, sub) : null),
       h("div", { class: "actions" }, actions || []));
+  }
+
+  // Cooking emoji: one per meal filter, and a stand-in picture for recipes without a photo.
+  const MEAL_EMOJI = { breakfast: "🍳", lunch: "🍱", dinner: "🍛", snack: "🥟", side: "🥣", dessert: "🍮", drink: "🍹" };
+  const mealEmoji = (m) => MEAL_EMOJI[m] || "🍴";
+  const TITLE_EMOJI = [
+    [/dosa|uttapam|pancake|polo|panpolo|appam|chilla/, "🥞"], [/rice|biryani|pulao|pilaf|khichdi/, "🍚"],
+    [/chicken|mutton|lamb|beef|pork|meat|mince|keema/, "🍗"], [/fish|prawn|shrimp|crab|squid|bangda|surmai/, "🐟"],
+    [/cake|cookie|biscuit|muffin|brownie|tart|pie/, "🍰"], [/ladoo|laddu|halwa|kheer|payasam|barfi|burfi|sweet|mithai|pudding/, "🍮"],
+    [/soup|saar|rasam|broth/, "🍲"], [/salad|raita|koshimbir/, "🥗"], [/chutney|pickle|jam|sauce|dip/, "🫙"],
+    [/juice|drink|lassi|tea|coffee|sherbet|wine|smoothie|milk/, "🍹"], [/bread|roti|chapati|paratha|puri|naan|bun|pav/, "🫓"],
+    [/egg|omelette/, "🍳"], [/curry|gravy|masala|sambar|dal|dhal|kootu|usli|upkari|sukka/, "🍛"],
+  ];
+  function recipeEmoji(r) {
+    const t = (r.title || "").toLowerCase();
+    for (const [re, e] of TITLE_EMOJI) if (re.test(t)) return e;
+    const m = tags(r.meal)[0];
+    return m && MEAL_EMOJI[m] ? MEAL_EMOJI[m] : "🍽️";
   }
 
   function meta(r) {
     return [r.author && (r.author.startsWith("Aayi") || /book|types of/i.test(r.author) ? r.author : "by " + r.author),
-      total(r) && total(r) + " min", r.servings && "serves " + r.servings, tags(r.cuisine)[0] && (RB.titleCase ? RB.titleCase(tags(r.cuisine)[0]) : tags(r.cuisine)[0])].filter(Boolean).join(" · ");
+      total(r) && "⏱ " + total(r) + " min", r.servings && "serves " + r.servings, tags(r.cuisine)[0] && (RB.titleCase ? RB.titleCase(tags(r.cuisine)[0]) : tags(r.cuisine)[0])].filter(Boolean).join(" · ");
   }
 
   function photoViewer(blob) {
@@ -87,50 +105,54 @@
         return true;
       });
       fill(list, 
-        pending.length ? [h("h2", {}, "Needs review"), pending.map((r) => row(r, () => go("#/edit/" + r.id)))] : [],
-        h("h2", {}, words.length ? `Results (${shown.length})` : `My recipes (${saved.length})`),
+        pending.length ? [section("Needs review", pending.length), pending.map((r) => row(r, () => go("#/edit/" + r.id)))] : [],
+        section(words.length ? "Results" : "My recipes", words.length ? shown.length : saved.length),
         shown.length ? shown.slice(0, 300).map((r) => row(r, () => go("#/r/" + r.id)))
           : h("p", { class: "muted pad" }, saved.length ? "Nothing matches." : "No recipes yet."),
         shown.length > 300 ? h("p", { class: "muted pad" }, `Showing 300 of ${shown.length}. Search to narrow down.`) : null,
       );
     }
 
-    const chip = (label, on, click) => h("button", { class: "chip" + (on ? " on" : ""), onclick: click }, label);
+    const chip = (label, on, click, emo) => h("button", { class: "chip tile" + (on ? " on" : ""), onclick: click, "aria-pressed": String(!!on) },
+      h("span", { class: "emo", "aria-hidden": "true" }, emo), h("span", {}, label));
     // The main action on its own full-width button, then the filters in an even 3-column grid.
     const chips = h("div", { class: "filtergrid" });
-    const mealChip = (m) => chip(sentence(m), homeState.meal === m, () => { homeState.meal = homeState.meal === m ? null : m; drawChips(); draw(); });
+    const mealChip = (m) => chip(sentence(m), homeState.meal === m, () => { homeState.meal = homeState.meal === m ? null : m; drawChips(); draw(); }, mealEmoji(m));
     function drawChips() {
       fill(chips,
-        h("button", { class: "cookbtn", onclick: () => go("#/cook") }, "What can I cook?"),
-        chip("Favourites", homeState.fav, () => { homeState.fav = !homeState.fav; drawChips(); draw(); }),
-        chip("Quick", homeState.quick, () => { homeState.quick = !homeState.quick; drawChips(); draw(); }),
+        h("button", { class: "cookbtn", onclick: () => go("#/cook") }, h("span", { class: "emo" }, "🍽️"), "What can I cook?"),
+        chip("Favourites", homeState.fav, () => { homeState.fav = !homeState.fav; drawChips(); draw(); }, "💚"),
+        chip("Quick", homeState.quick, () => { homeState.quick = !homeState.quick; drawChips(); draw(); }, "⏱️"),
         used.has("drink") ? mealChip("drink") : h("span"),
         mainMeals.map(mealChip), mainMeals.length ? Array.from({ length: (3 - mainMeals.length) % 3 }, () => h("span")) : [],
         moreMeals.map(mealChip),
-        h("button", { class: "cookbtn", onclick: addSheet }, "Add recipe"), // just above the recipe lists
+        h("button", { class: "cookbtn", onclick: addSheet }, h("span", { class: "emo" }, "📝"), "Add recipe"), // just above the recipe lists
       );
     }
     drawChips(); draw();
 
-    const search = h("input", { type: "search", class: "search", placeholder: "Search recipes, ingredients, notes…", value: homeState.query,
+    const search = h("input", { type: "search", class: "search", placeholder: "Search recipes or ingredients", value: homeState.query,
       oninput: (e) => { homeState.query = e.target.value; draw(); } });
 
     fill(main, 
-      topbar("Recipe Box", { actions: [h("button", { class: "iconbtn", "aria-label": "Settings", onclick: () => go("#/settings") }, icon("gear"))] }),
+      topbar("Recipe Box", { sub: saved.length ? `🌿  ${saved.length} recipes` : null, actions: [h("button", { class: "iconbtn", "aria-label": "Settings", onclick: () => go("#/settings") }, icon("gear"))] }),
       h("div", { class: "pad" }, search), chips,
       !all.length ? welcome() : null,
       list,
     );
   }
 
+  /** Section heading with a gold hairline and a count. */
+  const section = (text, count) => h("h2", { class: "sect" }, h("span", {}, text), h("i", { "aria-hidden": "true" }), h("b", {}, String(count)));
+
   function row(r, onclick) {
     const sub = r.status === STATUS.PROCESSING ? "Reading…"
       : r.status === STATUS.FAILED ? "Couldn't read: " + (r.error || "unknown error")
       : r.status === STATUS.REVIEW ? (r.error || "Ready to check against the photo") : meta(r);
     return h("button", { class: "row", onclick },
-      h("div", { class: "thumb" }, r.photos?.[0] ? h("img", { src: photoUrl(r.photos[0]), alt: "" }) : (r.title[0] || "?").toUpperCase()),
+      h("div", { class: "thumb" }, r.photos?.[0] ? h("img", { src: photoUrl(r.photos[0]), alt: "" }) : h("span", { class: "emo" }, recipeEmoji(r))),
       h("div", { class: "rowtext" },
-        h("div", { class: "rowtitle" }, r.title || "Untitled", r.favorite ? h("span", { class: "fav" }, " ♥") : null),
+        h("div", { class: "rowtitle" }, r.title || "Untitled", r.favorite ? h("span", { class: "fav" }, " 💚") : null),
         sub ? h("div", { class: "rowsub" + (r.status === STATUS.FAILED ? " err" : "") }, sub) : null),
       r.status === STATUS.PROCESSING ? h("div", { class: "spinner", "aria-label": "Reading" }) : null);
   }
