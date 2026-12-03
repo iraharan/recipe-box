@@ -91,8 +91,13 @@
     const known = ["breakfast", "lunch", "dinner", "snack", "side", "dessert", "drink"];
     const moreMeals = [...["snack", "side", "dessert"].filter((m) => used.has(m)), ...[...used].filter((m) => !known.includes(m)).sort()];
     const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    const occCount = {};
+    for (const r of saved) for (const o of tags(r.occasion)) occCount[o] = (occCount[o] || 0) + 1;
+    const occasions = Object.entries(occCount).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([o]) => o);
+    const today = RB.recipeOfTheDay(saved, Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5));
 
     const list = h("div", { class: "list" });
+    const daily = h("div");
     function draw() {
       const words = homeState.query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
       const hay = (r) => [r.title, r.author, r.notes, r.cuisine, r.meal, r.diet, r.method,
@@ -101,9 +106,12 @@
         if (homeState.fav && !r.favorite) return false;
         if (homeState.quick && !(total(r) && total(r) <= 30)) return false;
         if (homeState.meal && !tags(r.meal).includes(homeState.meal)) return false;
+        if (homeState.occasion && !tags(r.occasion).includes(homeState.occasion)) return false;
         if (words.length) { const s = hay(r); return words.every((w) => new RegExp("(^|[^\\p{L}\\p{N}])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u").test(s)); }
         return true;
       });
+      const browsing = !words.length && !homeState.fav && !homeState.quick && !homeState.meal && !homeState.occasion;
+      fill(daily, browsing && today ? dayCard(today) : null);
       fill(list, 
         pending.length ? [section("Needs review", pending.length), pending.map((r) => row(r, () => go("#/edit/" + r.id)))] : [],
         section(words.length ? "Results" : "My recipes", words.length ? shown.length : saved.length),
@@ -126,6 +134,8 @@
         used.has("drink") ? mealChip("drink") : h("span"),
         mainMeals.map(mealChip), mainMeals.length ? Array.from({ length: (3 - mainMeals.length) % 3 }, () => h("span")) : [],
         moreMeals.map(mealChip),
+        moreMeals.length % 3 ? Array.from({ length: 3 - (moreMeals.length % 3) }, () => h("span")) : [],
+        occasions.map((o) => chip(RB.titleCase(o), homeState.occasion === o, () => { homeState.occasion = homeState.occasion === o ? null : o; drawChips(); draw(); }, RB.occasionEmoji(o))),
         h("button", { class: "cookbtn", onclick: addSheet }, h("span", { class: "emo" }, "📝"), "Add recipe"), // just above the recipe lists
       );
     }
@@ -135,11 +145,29 @@
       oninput: (e) => { homeState.query = e.target.value; draw(); } });
 
     fill(main, 
-      topbar("Recipe Box", { sub: saved.length ? `🌿  ${saved.length} recipes` : null, actions: [h("button", { class: "iconbtn", "aria-label": "Settings", onclick: () => go("#/settings") }, icon("gear"))] }),
-      h("div", { class: "pad" }, search), chips,
+      topbar("Recipe Box", { sub: saved.length ? `🌿  ${saved.length} recipe${saved.length === 1 ? "" : "s"}` : null, actions: [
+        h("button", { class: "iconbtn", "aria-label": "Shopping list", onclick: () => go("#/shop") }, h("span", { class: "emo" }, "🛒"),
+          shopCount() ? h("b", { class: "badge" }, shopCount()) : null),
+        h("button", { class: "iconbtn", "aria-label": "Settings", onclick: () => go("#/settings") }, icon("gear"))] }),
+      h("div", { class: "pad" }, search), daily, chips,
       !all.length ? welcome() : null,
       list,
     );
+  }
+
+  const shopCount = () => Settings.shopping.filter((x) => !x.done).length;
+  /** Picture for a recipe: your own photo, else the first scanned page; null means use the emoji. */
+  const picture = (r) => r.cover || r.photos?.[0] || null;
+
+  /** Featured card: same recipe all day, a different one tomorrow, favouring dishes not cooked lately. */
+  function dayCard(r) {
+    const pic = picture(r);
+    return h("button", { class: "daycard", onclick: () => go("#/r/" + r.id) },
+      h("div", { class: "thumb" }, pic ? h("img", { src: photoUrl(pic), alt: "" }) : h("span", { class: "emo" }, recipeEmoji(r))),
+      h("div", { class: "rowtext" },
+        h("div", { class: "eyebrow" }, "✨ RECIPE OF THE DAY"),
+        h("div", { class: "daytitle" }, r.title),
+        meta(r) ? h("div", { class: "rowsub" }, meta(r)) : null));
   }
 
   /** Section heading with a gold hairline and a count. */
@@ -150,7 +178,7 @@
       : r.status === STATUS.FAILED ? "Couldn't read: " + (r.error || "unknown error")
       : r.status === STATUS.REVIEW ? (r.error || "Ready to check against the photo") : meta(r);
     return h("button", { class: "row", onclick },
-      h("div", { class: "thumb" }, r.photos?.[0] ? h("img", { src: photoUrl(r.photos[0]), alt: "" }) : h("span", { class: "emo" }, recipeEmoji(r))),
+      h("div", { class: "thumb" }, picture(r) ? h("img", { src: photoUrl(picture(r)), alt: "" }) : h("span", { class: "emo" }, recipeEmoji(r))),
       h("div", { class: "rowtext" },
         h("div", { class: "rowtitle" }, r.title || "Untitled", r.favorite ? h("span", { class: "fav" }, " 💚") : null),
         sub ? h("div", { class: "rowsub" + (r.status === STATUS.FAILED ? " err" : "") }, sub) : null),
@@ -250,25 +278,186 @@
 
   // ------------------------------------------------------------------ recipe view
 
+  /** Adds lines to the shopping list, skipping ones already on it. */
+  function addToShopping(lines) {
+    const list = Settings.shopping;
+    const fresh = lines.filter((l) => !list.some((x) => x.text.toLowerCase() === l.toLowerCase()));
+    Settings.shopping = [...list, ...fresh.map((text) => ({ text, done: false }))];
+    return fresh.length;
+  }
+
+  // Cooking timers keep running while you move around the app.
+  const timers = [];
+  let timerLoop = 0, wakeLock = null;
+  const timerBar = h("div", { class: "timerbar", hidden: true });
+  document.body.append(timerBar);
+  function beep() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.45, 0.9].forEach((t) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.3, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.35);
+        o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.4);
+      });
+    } catch {}
+    navigator.vibrate?.([400, 200, 400, 200, 400]);
+  }
+  function tickTimers() {
+    const now = Date.now();
+    for (const t of [...timers]) if (t.endsAt <= now) { timers.splice(timers.indexOf(t), 1); beep(); toast("⏰ " + t.label + " is up"); }
+    timerBar.hidden = !timers.length;
+    fill(timerBar, timers.map((t) => h("div", { class: "timer" },
+      h("span", {}, "⏱  " + t.label), h("b", {}, RB.clock(Math.ceil((t.endsAt - now) / 1000))),
+      h("button", { class: "linkbtn", onclick: () => { timers.splice(timers.indexOf(t), 1); tickTimers(); } }, "Stop"))));
+    if (!timers.length) { clearInterval(timerLoop); timerLoop = 0; wakeLock?.release?.(); wakeLock = null; }
+  }
+  async function startTimer(label, seconds) {
+    timers.push({ label, endsAt: Date.now() + seconds * 1000 });
+    if (!timerLoop) timerLoop = setInterval(tickTimers, 250);
+    try { wakeLock = wakeLock || (await navigator.wakeLock?.request("screen")); } catch {}
+    tickTimers();
+  }
+
+  /** Draws the recipe as a classy picture card and opens the share sheet (WhatsApp etc.). */
+  async function shareCard(r, factor) {
+    await document.fonts.ready;
+    const W = 1080, PAD = 72, font = (w, s) => `${w} ${s}px Kalidoscope, sans-serif`;
+    const c = document.createElement("canvas"), x = c.getContext("2d");
+    function wrap(text, size, weight, width) {
+      x.font = font(weight, size);
+      const out = [];
+      for (const para of String(text).split("\n")) {
+        let line = "";
+        for (const w of para.split(" ")) {
+          const t = line ? line + " " + w : w;
+          if (x.measureText(t).width > width && line) { out.push(line); line = w; } else line = t;
+        }
+        out.push(line);
+      }
+      return out;
+    }
+    const pic = picture(r);
+    let img = null;
+    if (pic) { try { img = await createImageBitmap(pic); } catch {} }
+    const photoH = img ? 620 : 0, tw = W - 2 * PAD;
+    const title = wrap(r.title, 74, 700, tw);
+    const metaTxt = [total(r) && `⏱ ${total(r)} min`, r.servings && `🍽 serves ${RB.formatAmount(+r.servings * factor)}`].filter(Boolean).join("    ");
+    const ings = r.ingredients.flatMap((i) => wrap("•  " + RB.scaleLine(i.raw, factor), 38, 400, tw));
+    const steps = r.steps.flatMap((s, i) => [...wrap(`${i + 1}.  ${s.text}`, 36, 400, tw), ""]);
+    const headH = PAD + title.length * 86 + (metaTxt ? 56 : 0) + PAD;
+    const H = Math.min(photoH + headH + 90 + ings.length * 50 + 90 + steps.length * 46 + 140, 9000);
+    c.width = W; c.height = H;
+    x.fillStyle = "#f8f6f0"; x.fillRect(0, 0, W, H);
+    let y = 0;
+    if (img) {
+      const s = Math.max(W / img.width, photoH / img.height), sw = W / s, sh = photoH / s;
+      x.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, W, photoH); y = photoH;
+    }
+    x.fillStyle = "#23432f"; x.fillRect(0, y, W, headH);
+    x.fillStyle = "#9c7a3c"; x.fillRect(0, y + headH - 6, W, 6);
+    x.fillStyle = "#f8f6f0"; x.font = font(700, 74); x.textBaseline = "top";
+    y += PAD; for (const l of title) { x.fillText(l, PAD, y); y += 86; }
+    if (metaTxt) { x.fillStyle = "#dce6d5"; x.font = font(400, 36); x.fillText(metaTxt, PAD, y + 6); y += 56; }
+    y += PAD;
+    function section(name) {
+      y += 40; x.font = font(700, 46); x.fillStyle = "#23432f"; x.fillText(name, PAD, y);
+      const end = PAD + x.measureText(name).width + 28;
+      x.fillStyle = "#9c7a3c"; x.fillRect(end, y + 26, W - PAD - end, 2); y += 76;
+    }
+    section(factor === 1 ? "Ingredients" : `Ingredients  (×${RB.formatAmount(factor)})`);
+    x.fillStyle = "#1c2620"; x.font = font(400, 38); for (const l of ings) { x.fillText(l, PAD, y); y += 50; }
+    section("Method");
+    x.fillStyle = "#1c2620"; x.font = font(400, 36); for (const l of steps) { x.fillText(l, PAD, y); y += 46; }
+    x.fillStyle = "#edebe3"; x.fillRect(0, H - 96, W, 96);
+    x.fillStyle = "#5f6f63"; x.font = font(400, 34); x.textAlign = "center"; x.fillText("🌿  Shared from Recipe Box", W / 2, H - 64);
+    const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+    const file = new File([blob], (r.title || "recipe").replace(/[^\w ]+/g, "") + ".png", { type: "image/png" });
+    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: r.title }); return; } catch (e) { if (e.name === "AbortError") return; } }
+    const a = h("a", { href: URL.createObjectURL(file), download: file.name }); document.body.append(a); a.click(); a.remove();
+  }
+
+  const detailState = { id: null, factor: 1 };
   async function detail(id) {
     const r = await Store.get(id);
     if (!r) return go("#/");
+    if (detailState.id !== r.id) Object.assign(detailState, { id: r.id, factor: 1 });
+    const factor = detailState.factor;
     const fav = h("button", { class: "iconbtn", "aria-label": r.favorite ? "Remove from favourites" : "Add to favourites",
-      onclick: async () => { r.favorite = !r.favorite; await Store.put(r); render(); } }, icon(r.favorite ? "heart" : "heartOff"));
-    const allTags = [...new Set([r.cuisine, r.meal, r.diet, r.method].flatMap(tags))];
+      onclick: async () => { r.favorite = !r.favorite; await Store.put(r); render(); } }, h("span", { class: "emo" }, r.favorite ? "💚" : "🤍"));
+    const allTags = [...new Set([r.cuisine, r.meal, r.diet, r.method, r.occasion].flatMap(tags))];
+    const pic = picture(r);
+    const photoInput = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
+      const f = photoInput.files[0]; if (!f) return;
+      r.cover = await RB.toJpeg(f); await Store.put(r); toast("📷 Photo set"); render();
+    } });
+    const days = r.lastCooked ? Math.floor((Date.now() - r.lastCooked) / 864e5) : null;
+    const tile = (emo, label, onclick) => h("button", { class: "chip tile", onclick }, h("span", { class: "emo" }, emo), h("span", {}, label));
     fill(main, 
       topbar("", { back: true, actions: [fav, h("button", { class: "iconbtn", "aria-label": "Edit", onclick: () => go("#/edit/" + r.id) }, icon("edit"))] }),
+      h("div", { class: "hero" }, pic ? h("img", { src: photoUrl(pic), alt: "" }) : h("span", { class: "emo" }, recipeEmoji(r)),
+        h("button", { class: "herobtn", onclick: () => photoInput.click() }, r.cover ? "📷  Change photo" : "📷  Add your photo"), photoInput),
       h("article", { class: "pad recipe" },
         h("h1", { class: "title" }, r.title),
-        h("p", { class: "muted" }, [r.author && meta({ ...r, servings: "", prepMinutes: "", cookMinutes: "", cuisine: "" }),
-          r.prepMinutes && `prep ${r.prepMinutes} min`, r.cookMinutes && `cook ${r.cookMinutes} min`, r.servings && `serves ${r.servings}`].filter(Boolean).join(" · ")),
-        allTags.length ? h("div", { class: "tags" }, allTags.map((t) => h("span", { class: "tag" }, t))) : null,
+        h("p", { class: "muted" }, [r.author && (r.author.startsWith("Aayi") || /book|types of/i.test(r.author) ? r.author : "by " + r.author),
+          r.prepMinutes && `prep ${r.prepMinutes} min`, r.cookMinutes && `cook ${r.cookMinutes} min`,
+          r.servings && `serves ${RB.formatAmount(+r.servings * factor)}`].filter(Boolean).join(" · ")),
+        days != null ? h("p", { class: "gold" }, "🍳 Last cooked " + (days === 0 ? "today" : days === 1 ? "yesterday" : days + " days ago")) : null,
+        allTags.length ? h("div", { class: "tags" }, allTags.map((t) => h("span", { class: "tag" }, RB.titleCase(t)))) : null,
+        h("div", { class: "actiongrid" },
+          tile("🍳", "I cooked this", async () => { r.lastCooked = Date.now(); await Store.put(r); toast("Enjoy! Marked as cooked today."); render(); }),
+          tile("🛒", "To shopping list", () => {
+            const have = Settings.pantry;
+            const lines = r.ingredients.filter((i) => !RB.isStaple(i.item) && !have.some((x) => RB.haveMatches(x, i.item))).map((i) => RB.scaleLine(i.raw, factor));
+            const n = addToShopping(lines); toast(`🛒 Added ${n} item${n === 1 ? "" : "s"}`);
+          }),
+          tile("📤", "Share card", () => shareCard(r, factor).catch((e) => toast("Couldn't make the card: " + e.message)))),
         photoStrip(r.photos || [], "small"),
-        h("h2", {}, "Ingredients"),
-        h("ul", { class: "ings" }, r.ingredients.map((i) => h("li", {}, i.raw + (i.optional && !/optional/i.test(i.raw) ? " (optional)" : "")))),
-        h("h2", {}, "Method"),
-        h("ol", { class: "steps" }, r.steps.map((s) => h("li", {}, s.text))),
-        r.notes ? [h("h2", {}, "Notes"), h("p", { class: "notes" }, r.notes)] : null));
+        section2("Ingredients"),
+        h("div", { class: "scalegrid" }, [0.5, 1, 2, 3].map((v) => h("button", { class: "chip" + (factor === v ? " on" : ""),
+          onclick: () => { detailState.factor = v; detail(id); } }, v === 1 ? "Original" : RB.formatAmount(v) + "×"))),
+        h("ul", { class: "ings" }, r.ingredients.map((i) => h("li", {}, RB.scaleLine(i.raw, factor) + (i.optional && !/optional/i.test(i.raw) ? " (optional)" : "")))),
+        section2("Method"),
+        h("ol", { class: "steps" }, r.steps.map((s, n) => h("li", {}, s.text,
+          RB.durations(s.text).length ? h("div", { class: "timers" }, RB.durations(s.text).map((d) =>
+            h("button", { class: "timerchip", onclick: () => startTimer(`Step ${n + 1} · ${d.label}`, d.seconds) }, "⏱ Start " + d.label))) : null))),
+        r.notes ? [section2("Notes"), h("p", { class: "notes" }, r.notes)] : null,
+        r.cover ? h("button", { class: "linkbtn", onclick: async () => { delete r.cover; await Store.put(r); render(); } }, "Remove my photo") : null));
+  }
+  /** Recipe-page heading with a gold hairline. */
+  const section2 = (text) => h("h2", { class: "sect" }, h("span", {}, text), h("i", { "aria-hidden": "true" }));
+
+  // ------------------------------------------------------------------ shopping list
+
+  function shopping() {
+    let list = Settings.shopping;
+    const body = h("div");
+    const save = (v) => { list = v; Settings.shopping = v; draw(); };
+    const input = h("input", { type: "text", class: "search", placeholder: "Add an item, e.g. 1 kg onions", enterkeyhint: "done",
+      onkeydown: (e) => { if (e.key === "Enter") add(); } });
+    function add() {
+      const fresh = input.value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
+      input.value = "";
+      if (fresh.length) save([...list, ...fresh.map((text) => ({ text, done: false }))]);
+    }
+    function draw() {
+      const toBuy = list.filter((x) => !x.done), bought = list.filter((x) => x.done);
+      fill(body,
+        h("div", { class: "actiongrid two" },
+          h("button", { class: "chip tile", disabled: !toBuy.length, onclick: async () => {
+            const text = "🛒 Shopping list\n" + toBuy.map((x) => "• " + x.text).join("\n");
+            if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === "AbortError") return; } }
+            await navigator.clipboard?.writeText(text); toast("Copied to clipboard");
+          } }, h("span", { class: "emo" }, "📤"), h("span", {}, "Share list")),
+          h("button", { class: "chip tile", disabled: !bought.length, onclick: () => save(toBuy) }, h("span", { class: "emo" }, "🧹"), h("span", {}, "Clear ticked"))),
+        !list.length ? h("p", { class: "muted pad" }, "Your list is empty. On a recipe, tap 🛒 To shopping list to add what you don't have.") : null,
+        h("ul", { class: "shoplist" }, [...toBuy, ...bought].map((x) => h("li", { class: x.done ? "done" : "" },
+          h("label", {}, h("input", { type: "checkbox", checked: x.done, onchange: (e) => { x.done = e.target.checked; save(list); } }), h("span", {}, x.text)),
+          h("button", { class: "iconbtn", "aria-label": "Remove " + x.text, onclick: () => save(list.filter((y) => y !== x)) }, icon("x"))))));
+    }
+    draw();
+    fill(main, topbar("🛒 Shopping list", { back: true }),
+      h("div", { class: "pad addline" }, input, h("button", { class: "btn", onclick: add }, "Add")), body);
   }
 
   // ------------------------------------------------------------------ review / edit
@@ -313,6 +502,7 @@
         h("h2", {}, "Tags & notes"),
         field("Cuisine (comma separated)", "cuisine"), field("Meal: breakfast, dinner, dessert…", "meal"),
         field("Diet: vegetarian, vegan…", "diet"), field("Method: oven, stovetop…", "method"),
+        field("Occasion: Diwali, guests, birthday…", "occasion"),
         field("Notes", "notes", { multi: 1 }),
       );
     }
@@ -372,7 +562,8 @@
           h("div", { class: "rowtext" },
             h("div", { class: "rowtitle" }, byId.get(m.recipeId).title, h("span", { class: "score" }, ` ${m.have}/${m.needed}`)),
             h("div", { class: "meter" }, h("div", { style: `width:${Math.round(m.fraction * 100)}%` })),
-            h("div", { class: "rowsub" }, m.missing.length ? "Missing: " + m.missing.join(", ") : "You have everything")))));
+            h("div", { class: "rowsub" }, m.missing.length ? "Missing: " + m.missing.join(", ") : "You have everything"),
+            m.missing.length ? h("span", { class: "linkbtn", role: "button", onclick: (e) => { e.stopPropagation(); addToShopping(m.missing); toast(`🛒 Added ${m.missing.length} to your shopping list`); } }, "🛒 Add missing") : null))));
     }
     const input = h("input", { type: "text", placeholder: "e.g. rice, urad dal, coconut", enterkeyhint: "done",
       onkeydown: (e) => { if (e.key === "Enter") { add(input.value); input.value = ""; } } });
@@ -439,15 +630,15 @@
         h("p", {}, "Load or update the shared family collection. Only recipes you don't have yet are added."),
         h("button", { class: "btn", onclick: familyDialog }, "Load family recipes")),
       h("section", { class: "pad" },
-        h("h2", {}, "Backup"),
-        h("p", {}, "Your recipes live only on this phone. Save a backup now and then (to Files, iCloud Drive or Google Drive), and use Import a file to restore it. Photos are not included."),
+        h("h2", {}, "Your collection"),
+        h("p", {}, "Save every recipe as one file: a backup (to Files, iCloud Drive or Google Drive), or to load on the Android app or another phone with Import. Photos are not included."),
         h("div", { class: "row-btns" },
           h("button", { class: "btn", onclick: async () => {
             const data = await Collection.export();
             const file = new File([JSON.stringify(data)], `recipe-box-backup-${new Date().toISOString().slice(0, 10)}.json`, { type: "application/json" });
             if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: "Recipe Box backup" }); return; } catch (e) { if (e.name === "AbortError") return; } }
             const a = h("a", { href: URL.createObjectURL(file), download: file.name }); document.body.append(a); a.click(); a.remove();
-          } }, "Save backup"),
+          } }, "📤 Export all recipes"),
           h("button", { class: "btn ghost", onclick: importFile }, "Restore / import")),
         h("p", { class: "muted small" }, persisted ? "This phone keeps the recipes permanently ✓"
           : "Tip: add Recipe Box to your Home Screen (Share → Add to Home Screen) so iPhone keeps your recipes permanently.")));
@@ -467,6 +658,7 @@
     if (route === "cook") return cook();
     if (route === "text") return textScreen();
     if (route === "settings") return settings();
+    if (route === "shop") return shopping();
     return home();
   }
   window.addEventListener("hashchange", render);

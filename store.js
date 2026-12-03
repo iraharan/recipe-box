@@ -80,7 +80,7 @@
       author: (d.author || "").trim(),
       servings: String(d.servings ?? "").trim(), prepMinutes: String(d.prepMinutes ?? "").trim(),
       cookMinutes: String(d.cookMinutes ?? "").trim(), notes: (d.notes || "").trim(),
-      cuisine: d.cuisine || "", meal: d.meal || "", diet: d.diet || "", method: d.method || "",
+      cuisine: d.cuisine || "", meal: d.meal || "", diet: d.diet || "", method: d.method || "", occasion: d.occasion || "",
       illegible: reviewed ? [] : d.illegible || [],
       ingredients: (d.ingredients || []).filter((i) => (i.raw || i.item || "").trim()).map((i) => ({
         ...i, raw: (i.raw || i.item).trim(), item: RB.canonical(i.item || i.raw), confidence: reviewed ? 1 : i.confidence ?? 1,
@@ -100,6 +100,9 @@
     set models(v) { localStorage.setItem("geminiModels", JSON.stringify(v)); },
     get pantry() { try { return JSON.parse(localStorage.getItem("pantry")) || []; } catch { return []; } },
     set pantry(v) { localStorage.setItem("pantry", JSON.stringify(v)); },
+    /** Shopping list: [{ text, done }]. */
+    get shopping() { try { return JSON.parse(localStorage.getItem("shopping")) || []; } catch { return []; } },
+    set shopping(v) { localStorage.setItem("shopping", JSON.stringify(v)); },
   };
 
   // ------------------------------------------------------------------ Gemini (free key, called straight from the phone)
@@ -465,7 +468,7 @@ Rules:
         recipes: all.map((r) => ({
           title: r.title, source: r.author || null, servings: r.servings ? +r.servings : null,
           prep_minutes: r.prepMinutes ? +r.prepMinutes : null, cook_minutes: r.cookMinutes ? +r.cookMinutes : null,
-          meal: list(r.meal), cuisine: list(r.cuisine), diet: list(r.diet), method: list(r.method),
+          meal: list(r.meal), cuisine: list(r.cuisine), diet: list(r.diet), method: list(r.method), occasion: list(r.occasion),
           notes: r.notes || null, ingredients: r.ingredients.map((i) => i.raw), steps: r.steps.map((s) => s.text),
         })),
       };
@@ -488,5 +491,5 @@ Rules:
     },
   };
 
-  root.RB = Object.assign(RB, { Store, Settings, Gemini, Reader, Collection, STATUS, newRecipe, applyDraft, pickModel });
+  root.RB = Object.assign(RB, { Store, Settings, Gemini, Reader, Collection, STATUS, newRecipe, applyDraft, pickModel, toJpeg });
 })(globalThis);

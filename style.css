@@ -206,10 +206,10 @@ section:last-child { border-bottom: 0; }
 /* ---- Posh home: emoji tiles, gold section rules, recipe cards ---- */
 .search { border-radius: 28px !important; border: 1px solid var(--border) !important; background: var(--surface) !important; }
 .search:focus { border-color: var(--gold) !important; outline: none; }
-.filtergrid .chip.tile { height: 76px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+.chip.tile { height: 76px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
   border: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 600; }
-.filtergrid .chip.tile .emo { font-size: 1.5rem; line-height: 1; }
-.filtergrid .chip.tile.on { background: var(--forest); border-color: var(--forest); color: var(--on-forest); box-shadow: var(--shadow-sm); }
+.chip.tile .emo { font-size: 1.5rem; line-height: 1; }
+.chip.tile.on { background: var(--forest); border-color: var(--forest); color: var(--on-forest); box-shadow: var(--shadow-sm); }
 .cookbtn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 56px; border-radius: 28px; }
 .cookbtn .emo { font-size: 1.25rem; }
 h2.sect { display: flex; align-items: center; gap: 12px; margin: 26px 16px 10px; font-size: 1.3rem; color: var(--text); }
@@ -219,3 +219,50 @@ h2.sect b { color: var(--gold); font-size: .95rem; font-weight: 600; }
 .list .row:hover { background: var(--surface); border-color: var(--sage-2); }
 .list .thumb { width: 64px; height: 64px; border-radius: 14px; background: var(--sage); }
 .thumb .emo { font-size: 1.9rem; line-height: 1; }
+.chip.tile:disabled { opacity: .45; }
+.pad h2.sect { margin-left: 0; margin-right: 0; }
+
+/* ---- Shopping badge, recipe of the day ---- */
+.iconbtn { position: relative; }
+.iconbtn .emo { font-size: 1.3rem; line-height: 1; }
+.badge { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--gold);
+  color: #fff; font-size: .7rem; font-weight: 700; display: grid; place-items: center; }
+.daycard { display: flex; align-items: center; gap: 14px; width: calc(100% - 32px); margin: 4px 16px 6px; padding: 12px; text-align: left;
+  border-radius: 20px; border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); cursor: pointer; color: var(--text);
+  background: linear-gradient(135deg, var(--surface), color-mix(in srgb, var(--gold) 10%, var(--surface))); font: inherit; }
+.daycard .thumb { width: 72px; height: 72px; border-radius: 16px; }
+.eyebrow { color: var(--gold); font-size: .72rem; font-weight: 700; letter-spacing: .12em; }
+.daytitle { font-size: 1.15rem; font-weight: 700; margin: 2px 0; }
+
+/* ---- Recipe page ---- */
+.hero { position: relative; margin: 0 16px; height: 220px; border-radius: 24px; overflow: hidden; background: var(--sage); display: grid; place-items: center; }
+.hero img { width: 100%; height: 100%; object-fit: cover; }
+.hero > .emo { font-size: 5rem; line-height: 1; }
+.herobtn { position: absolute; right: 12px; bottom: 12px; border: 0; border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 600; font-size: .85rem;
+  background: rgba(20, 30, 23, .72); color: #f8f6f0; cursor: pointer; backdrop-filter: blur(6px); }
+.recipe .title { margin-top: 16px; font-size: 1.8rem; }
+.gold { color: var(--gold); font-weight: 600; margin: 4px 0; }
+.actiongrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0 4px; }
+.actiongrid.two { grid-template-columns: 1fr 1fr; margin: 0 16px 8px; }
+.actiongrid .chip.tile { height: 76px; font-size: .85rem; padding: 0 4px; }
+.scalegrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 6px; }
+.scalegrid .chip { justify-content: center; text-align: center; padding: 8px 0; }
+.timers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.timerchip { border: 1px solid color-mix(in srgb, var(--gold) 60%, transparent); background: color-mix(in srgb, var(--gold) 10%, var(--surface));
+  color: var(--text); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer; }
+.timerbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 12px); z-index: 30;
+  width: min(560px, calc(100% - 32px)); background: var(--forest); color: var(--on-forest); border-radius: 20px; padding: 6px 8px 6px 16px;
+  box-shadow: var(--shadow); border-top: 3px solid var(--gold); }
+.timerbar[hidden] { display: none; }
+.timer { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.timer span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timer b { font-variant-numeric: tabular-nums; font-size: 1.2rem; }
+.timer .linkbtn { color: var(--on-forest); }
+
+/* ---- Shopping list ---- */
+.shoplist { list-style: none; margin: 4px 0 32px; padding: 0 8px 0 16px; }
+.shoplist li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); }
+.shoplist label { flex: 1; display: flex; align-items: center; gap: 12px; padding: 12px 0; cursor: pointer; }
+.shoplist input { width: 22px; height: 22px; accent-color: var(--forest); flex: none; }
+.shoplist li.done label span { text-decoration: line-through; color: var(--muted); }
+body:has(.timerbar:not([hidden])) main { padding-bottom: 120px; }

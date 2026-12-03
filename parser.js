@@ -349,7 +349,7 @@
         author: r.author || r.source || "",
         servings: num(r.servings), prepMinutes: num(r.prep_minutes ?? r.prepMinutes),
         cookMinutes: num(r.cook_minutes ?? r.cookMinutes), notes: r.notes || "",
-        cuisine: list(r.cuisine), meal: list(r.meal),
+        cuisine: list(r.cuisine), meal: list(r.meal), occasion: list(r.occasion),
         diet: r.diet ? list(r.diet) : guessDiet(ingredients.map((i) => i.item)).join(", "),
         method: r.method ? list(r.method) : guessMethod(allText).join(", "),
         illegible: [], ingredients, steps,
@@ -391,9 +391,95 @@
       }).join("")).join(" ");
   }
 
+  // ------------------------------------------------------------------ kitchen helpers (same rules as Android's Kitchen.kt)
+  const FRACTIONS = { "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125 };
+  const AMOUNT = /(\d+\s+\d+\/\d+|\d+[½¼¾⅓⅔⅛]|\d+\/\d+|\d+(?:[.,]\d+)?|[½¼¾⅓⅔⅛])(\s*(?:-|–|to)\s*(\d+(?:[.,]\d+)?))?/;
+  function amountValue(token) {
+    const t = token.trim().replace(",", ".");
+    if (t.length === 1 && FRACTIONS[t] != null) return FRACTIONS[t];
+    const last = t[t.length - 1];
+    if (FRACTIONS[last] != null) return +t.slice(0, -1) + FRACTIONS[last];
+    if (/\s/.test(t)) { const [w, f] = t.split(/\s+/); return +w + amountValue(f); }
+    if (t.includes("/")) { const [a, b] = t.split("/"); return +a / +b; }
+    const n = parseFloat(t); return Number.isNaN(n) ? null : n;
+  }
+  /** Kitchen-friendly number: 0.5 -> "½", 1.25 -> "1¼", 2 -> "2", 2.4 -> "2.4". */
+  function formatAmount(x) {
+    if (x <= 0) return "0";
+    const whole = Math.floor(x), frac = x - whole;
+    const nice = [[0, ""], [0.125, "⅛"], [0.25, "¼"], [1 / 3, "⅓"], [0.5, "½"], [2 / 3, "⅔"], [0.75, "¾"], [1, "+"]]
+      .reduce((a, b) => (Math.abs(b[0] - frac) < Math.abs(a[0] - frac) ? b : a));
+    if (Math.abs(nice[0] - frac) < 0.04) {
+      if (nice[1] === "+") return String(whole + 1);
+      if (!nice[1]) return String(whole);
+      return whole === 0 ? nice[1] : whole + nice[1];
+    }
+    const r = Math.round(x * 10) / 10;
+    return String(r);
+  }
+  /** Scales the first amount in an ingredient line: scaleLine("1 1/2 cups rice", 2) === "3 cups rice". */
+  function scaleLine(raw, factor) {
+    if (factor === 1) return raw;
+    const m = AMOUNT.exec(raw);
+    if (!m) return raw;
+    const a = amountValue(m[1]);
+    if (a == null) return raw;
+    const b = m[3] ? amountValue(m[3]) : null;
+    return raw.slice(0, m.index) + formatAmount(a * factor) + (b != null ? "–" + formatAmount(b * factor) : "") + raw.slice(m.index + m[0].length);
+  }
+  const DURATION = /(\d+(?:[.,]\d+)?|½|¼|¾)(?:\s*(?:-|–|to)\s*(\d+(?:[.,]\d+)?))?\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b/gi;
+  function timeLabel(s) {
+    if (s % 3600 === 0) return s / 3600 + " hr";
+    if (s >= 3600) return Math.floor(s / 3600) + " hr " + Math.floor((s % 3600) / 60) + " min";
+    if (s % 60 === 0) return s / 60 + " min";
+    if (s > 60) return Math.floor(s / 60) + " min " + (s % 60) + " s";
+    return s + " s";
+  }
+  /** Cooking times in a step; a range gives the shorter time so you can check early. */
+  function durations(step) {
+    const out = [];
+    for (const m of String(step).matchAll(DURATION)) {
+      const n = amountValue(m[1]); if (n == null) continue;
+      const u = m[3].toLowerCase();
+      const s = Math.round(u.startsWith("h") ? n * 3600 : u.startsWith("m") ? n * 60 : n);
+      if (s > 0 && s <= 86400 && !out.some((d) => d.seconds === s)) out.push({ seconds: s, label: timeLabel(s) });
+    }
+    return out;
+  }
+  function clock(sec) {
+    const s = Math.max(0, sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    const p = (n) => String(n).padStart(2, "0");
+    return h ? `${h}:${p(m)}:${p(x)}` : `${p(m)}:${p(x)}`;
+  }
+  /** Same recipe all day, a different one each day, favouring dishes not cooked in the last 30 days. */
+  function recipeOfTheDay(recipes, epochDay, now = Date.now()) {
+    if (!recipes.length) return null;
+    const month = 30 * 864e5;
+    let pool = recipes.filter((r) => !r.lastCooked || now - r.lastCooked > month);
+    if (!pool.length) pool = recipes;
+    pool = [...pool].sort((a, b) => a.id - b.id);
+    const idx = Number((BigInt(epochDay) * 2654435761n >> 7n) % BigInt(pool.length));
+    return pool[idx];
+  }
+  function occasionEmoji(o) {
+    o = o.toLowerCase();
+    if (/diwali|deepavali/.test(o)) return "🪔";
+    if (/ganesh|chaturthi/.test(o)) return "🌺";
+    if (/christmas/.test(o)) return "🎄";
+    if (/eid|ramzan|ramadan/.test(o)) return "🌙";
+    if (/holi/.test(o)) return "🎨";
+    if (/onam|pongal|sankranti/.test(o)) return "🌾";
+    if (/navratri|dussehra|fast|vrat/.test(o)) return "🙏";
+    if (/birthday/.test(o)) return "🎂";
+    if (/guest|party/.test(o)) return "🥂";
+    if (/picnic|travel/.test(o)) return "🧺";
+    return "🎉";
+  }
+
   const api = {
     canonical, isStaple, haveMatches, rank, parseIngredient, startsWithQuantity, hasUnit,
     parseRecipe, minutes, looksLikeIngredient, guessDiet, guessMethod, isCollection, parseCollection, docText, titleCase,
+    scaleLine, formatAmount, durations, timeLabel, clock, recipeOfTheDay, occasionEmoji,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.RB = Object.assign(root.RB || {}, api);

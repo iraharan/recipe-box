@@ -71,3 +71,32 @@ test("title case", () => {
   assert.equal(RB.titleCase("RICE WITH PEAS AND  CARROT"), "Rice with Peas and Carrot");
   assert.equal(RB.titleCase("Aayi's  sweet (2)"), "Aayi's Sweet (2)");
 });
+
+test("scaling amounts", () => {
+  assert.equal(RB.scaleLine("1 1/2 cups rice", 2), "3 cups rice");
+  assert.equal(RB.scaleLine("½ tsp turmeric", 0.5), "¼ tsp turmeric");
+  assert.equal(RB.scaleLine("3/4 cup milk", 2), "1½ cup milk");
+  assert.equal(RB.scaleLine("2-3 green chillies", 2), "4–6 green chillies");
+  assert.equal(RB.scaleLine("Salt to taste", 3), "Salt to taste");
+  assert.equal(RB.scaleLine("Rice - 2 cups", 3), "Rice - 6 cups");
+  assert.equal(RB.formatAmount(4 / 3), "1⅓");
+});
+
+test("cooking times", () => {
+  assert.deepEqual(RB.durations("Simmer for 10 minutes, stirring.").map((d) => d.seconds), [600]);
+  assert.deepEqual(RB.durations("Fry 5-7 mins until golden").map((d) => d.seconds), [300]);
+  assert.deepEqual(RB.durations("Bake 1.5 hours").map((d) => d.seconds), [5400]);
+  assert.equal(RB.timeLabel(5400), "1 hr 30 min");
+  assert.equal(RB.durations("Add 2 cups of water").length, 0);
+  assert.equal(RB.clock(299), "04:59");
+});
+
+test("recipe of the day", () => {
+  const now = 100 * 864e5;
+  const list = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, title: "R" + (i + 1) }));
+  const today = RB.recipeOfTheDay(list, 20000, now);
+  assert.equal(RB.recipeOfTheDay(list, 20000, now), today);
+  assert.ok(new Set([0, 1, 2, 3, 4, 5, 6].map((d) => RB.recipeOfTheDay(list, 20000 + d, now).id)).size > 3);
+  const cooked = list.map((r) => (r.id === today.id ? { ...r, lastCooked: now - 1000 } : r));
+  assert.notEqual(RB.recipeOfTheDay(cooked, 20000, now).id, today.id);
+});
