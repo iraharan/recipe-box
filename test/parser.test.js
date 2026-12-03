@@ -106,3 +106,54 @@ test("recipe of the day", () => {
   const cooked = list.map((r) => (r.id === today.id ? { ...r, lastCooked: now - 1000 } : r));
   assert.notEqual(RB.recipeOfTheDay(cooked, 20000, now).id, today.id);
 });
+
+test("metric conversion", () => {
+  assert.equal(RB.toMetric("2 cups milk"), "480 ml milk");
+  assert.equal(RB.toMetric("1 lb chicken"), "450 g chicken");
+  assert.equal(RB.toMetric("3 lbs mutton"), "1.4 kg mutton");
+  assert.equal(RB.toMetric("1/2-3/4 cup water"), "120–180 ml water");
+  assert.equal(RB.toMetric("Bake at 350°F for 30 min"), "Bake at 180°C for 30 min");
+  assert.equal(RB.toMetric("Heat to 400 degrees F"), "Heat to 200°C");
+  assert.equal(RB.toMetric("a 9-inch pan"), "a 23 cm pan");
+  assert.equal(RB.toMetric("2 lbs. chicken"), "910 g chicken");
+  assert.equal(RB.toMetric("2″ ginger"), "5 cm ginger");
+  assert.equal(RB.toMetric("1 cupful of joy"), "1 cupful of joy");
+  assert.ok(RB.hasImperial("4 oz butter"));
+  assert.ok(!RB.hasImperial("200 g flour"));
+});
+
+test("smart shopping list", () => {
+  assert.deepEqual(RB.mergeShopping(["2 onions", "Milk"], ["1 onion", "milk", "Two tomatoes"]), { list: ["3 onions", "Milk", "Two tomatoes"], added: 1 });
+  assert.deepEqual(RB.mergeShopping(["✓ Rice"], ["rice"]), { list: ["Rice"], added: 1 });
+  assert.equal(RB.aisle("3 onions"), "Vegetables & fruit");
+  assert.equal(RB.aisle("Green chillies"), "Vegetables & fruit");
+  assert.equal(RB.aisle("Red chilli powder"), "Spices & masalas");
+  assert.equal(RB.aisle("1 l milk"), "Dairy & eggs");
+  assert.equal(RB.aisle("500 g chicken"), "Meat & fish");
+  assert.equal(RB.aisle("Toor dal"), "Rice, dals & flours");
+  assert.equal(RB.aisle("Jeera"), "Spices & masalas");
+  assert.equal(RB.aisle("3-4 chilies & salt"), "Vegetables & fruit");
+  assert.equal(RB.aisle("Black pepper"), "Spices & masalas");
+  assert.equal(RB.aisle("Foil"), "Other");
+});
+
+test("local names", () => {
+  assert.equal(RB.canonical("jeera powder"), "cumin powder");
+  assert.equal(RB.canonical("Tendli"), "ivy gourd");
+  assert.equal(RB.canonical("kali mirch"), "black pepper");
+  assert.equal(RB.canonical("chaas"), "buttermilk");
+  assert.ok(RB.haveMatches("jeera", "cumin seeds"));
+  assert.ok(RB.alternatives("jeera").includes("cumin"));
+  assert.deepEqual(RB.alternatives("pizza"), ["pizza"]);
+});
+
+test("festivals", () => {
+  const u = RB.upcomingFestival("2026-12-20");
+  assert.equal(u.festival.name, "Christmas"); assert.equal(u.days, 5);
+  assert.equal(RB.upcomingFestival("2027-10-20").festival.name, "Diwali");
+  assert.equal(RB.upcomingFestival("2027-06-20"), null);
+  const diwali = RB.FESTIVALS.find((f) => f.name === "Diwali");
+  assert.ok(RB.suitsFestival(diwali, "Besan Ladoo"));
+  assert.ok(RB.suitsFestival(diwali, "Anything", "diwali, guests"));
+  assert.ok(!RB.suitsFestival(diwali, "Fish curry"));
+});

@@ -12,7 +12,7 @@
   // ------------------------------------------------------------------ ingredient names
 
   const wordSynonyms = {
-    chilli: "chili", chilly: "chili", chile: "chili",
+    chilli: "chili", chilly: "chili", chily: "chili", chile: "chili",
     leave: "leaf", // "leaves" singularises to "leave"
     yoghurt: "yogurt", aubergine: "eggplant", brinjal: "eggplant",
     courgette: "zucchini", prawn: "shrimp",
@@ -38,13 +38,73 @@
     return w;
   }
 
+  // Hindi, Marathi, Konkani and Kannada kitchen names (same table as the Android app's LocalNames.kt).
+  const LOCAL_TABLE = `
+coriander leaf|cilantro kothimbir kothambari
+coriander|dhania dhaniya
+cumin|jeera jira jeerige
+turmeric|haldi arishina halad
+mustard|rai mohari sasive
+fenugreek|methi menthe
+asafoetida|hing ingu
+curry leaf|kadipatta karibevu kadhipatta
+tamarind|imli chinch hunase
+kokum|bhirand amsol
+jaggery|gud gul bella godd
+coconut|nariyal naral narl
+ivy gourd|tendli tondli tindora tondekai
+okra|bhindi bende
+bitter gourd|karela karate
+eggplant|brinjal aubergine baingan vaingan vangi badane
+potato|aloo batata batate
+onion|pyaz kanda piyav neerulli
+garlic|lasun losun bellulli
+ginger|adrak alle shunti
+chili|chilli mirchi mirsang menasinakai
+black pepper|miri menasu
+yogurt|curd dahi mosaru
+buttermilk|chaas majjige taak
+ghee|tup tuppa
+rice|chawal tandul akki
+parboiled rice|ukde kusubalakki
+poha|avalakki fov phovu
+semolina|rava sooji suji
+gram flour|besan
+wheat flour|atta
+chickpea|chana kadale
+toor|tur togari arhar
+moong|mung hesaru
+urad|uddu udid
+spinach|palak
+cashew|kaju godambi
+cardamom|elaichi elakki veldode
+cinnamon|dalchini chakke
+clove|lavang
+jackfruit|phanas halasu ponsu
+drumstick|shevga moringa nuggekai
+colocasia|arbi taro kesu
+bottle gourd|lauki dudhi sorekai
+ridge gourd|turai dodka heerekai gosale
+sesame|til ellu
+peanut|shengdana kadlekai groundnut`;
+  const LOCAL_GROUPS = LOCAL_TABLE.trim().split("\n").map((l) => { const [en, loc] = l.split("|"); return [en, ...loc.trim().split(" ")]; });
+  const LOCAL_WORDS = Object.create(null);
+  for (const g of LOCAL_GROUPS) for (const w of g.slice(1)) LOCAL_WORDS[w] = g[0];
+  const LOCAL_PHRASES = { "kali mirch": "black pepper", "hari mirch": "chili", "lal mirch": "chili" };
+  /** Every name for a search word: "jeera" -> [jeera, cumin, jira, jeerige]. */
+  function alternatives(word) {
+    const w = word.toLowerCase();
+    const g = LOCAL_GROUPS.find((g) => g.includes(w) || (!g[0].includes(" ") && w.length >= 4 && g[0].startsWith(w)));
+    return g ? [w, ...g.filter((x) => x !== w)] : [w];
+  }
+
   function canonical(name) {
     const cleaned = String(name || "").toLowerCase()
       .replace(/[^\p{L}\p{N}\s-]/gu, " ").trim()
       .split(/\s+/).filter(Boolean)
-      .map((w) => { const s = singular(w); return wordSynonyms[s] || s; })
+      .map((w) => { if (LOCAL_WORDS[w]) return LOCAL_WORDS[w]; const s = singular(w); return wordSynonyms[s] || LOCAL_WORDS[s] || s; })
       .join(" ");
-    return synonyms[cleaned] || cleaned;
+    return synonyms[cleaned] || LOCAL_PHRASES[cleaned] || cleaned;
   }
 
   const isStaple = (item) => staples.has(canonical(item));
@@ -353,6 +413,8 @@
         diet: r.diet ? list(r.diet) : guessDiet(ingredients.map((i) => i.item)).join(", "),
         method: r.method ? list(r.method) : guessMethod(allText).join(", "),
         illegible: [], ingredients, steps,
+        journal: Array.isArray(r.journal) ? r.journal.filter((x) => typeof x === "string" && x.includes("\t")) : [],
+        favorite: !!r.favorite,
       };
     });
   }
@@ -483,10 +545,134 @@
     return "🎉";
   }
 
+
+  // ------------------------------------------------------------------ metric (same rules as Units.kt)
+  const NUM = String.raw`\d+\s+\d+\/\d+|\d+[½¼¾⅓⅔⅛]|\d+\/\d+|\d+(?:[.,]\d+)?|[½¼¾⅓⅔⅛]`;
+  const MEASURE = new RegExp(`(${NUM})(?:\\s*(?:-|–|to)\\s*(${NUM}))?[\\s-]*(fl\\.?\\s*oz\\.?|fluid\\s+ounces?|lbs?\\.?|pounds?|oz\\.?|ounces?|cups?|quarts?|qts?\\.?|pints?|gallons?|inch(?:es)?|[″”"])(?!\\p{L})`, "giu");
+  const TEMP = /(\d{2,3})\s*(?:°\s*F\b|[Dd]egrees?\s*(?:F\b|[Ff]ahrenheit)|F\b)/g;
+  function unitFactor(u) {
+    u = u.toLowerCase().replace(/\s+/g, " ").replace(/\.$/, "");
+    if (u.startsWith("fl")) return [29.57, "ml"];
+    if (u.startsWith("lb") || u.startsWith("pound")) return [453.6, "g"];
+    if (u === "oz" || u.startsWith("ounce")) return [28.35, "g"];
+    if (u.startsWith("cup")) return [240, "ml"];
+    if (u.startsWith("quart") || u.startsWith("qt")) return [946, "ml"];
+    if (u.startsWith("pint")) return [473, "ml"];
+    if (u.startsWith("gallon")) return [3785, "ml"];
+    return [2.54, "cm"];
+  }
+  const roundNice = (x) => x >= 100 ? Math.round(x / 10) * 10 : x >= 20 ? Math.round(x / 5) * 5 : x >= 2 ? Math.round(x) : Math.round(x * 10) / 10;
+  const numText = (x) => String(Math.round(x * 10) / 10);
+  function showMetric(a, b, base) {
+    const top = b ?? a;
+    if (base !== "cm" && top >= 1000) {
+      const f = (x) => numText(Math.round(x / 100) / 10);
+      return f(a) + (b != null ? "–" + f(b) : "") + " " + (base === "g" ? "kg" : "l");
+    }
+    const r = (x) => (base === "cm" && x >= 2 ? Math.round(x) : roundNice(x));
+    return numText(r(a)) + (b != null ? "–" + numText(r(b)) : "") + " " + base;
+  }
+  /** "2 cups milk" -> "480 ml milk", "350°F" -> "180°C". */
+  function toMetric(line) {
+    return String(line).replace(MEASURE, (all, x, y, u) => {
+      const a = amountValue(x); if (a == null) return all;
+      const b = y ? amountValue(y) : null;
+      const [k, base] = unitFactor(u);
+      return showMetric(a * k, b != null ? b * k : null, base);
+    }).replace(TEMP, (all, f) => Math.round(((+f - 32) * 5 / 9) / 10) * 10 + "°C");
+  }
+  const hasImperial = (line) => { MEASURE.lastIndex = 0; TEMP.lastIndex = 0; const r = MEASURE.test(line) || TEMP.test(line); MEASURE.lastIndex = 0; TEMP.lastIndex = 0; return r; };
+
+  // ------------------------------------------------------------------ smart shopping list (same rules as Shopping.kt)
+  function shopItem(line) {
+    const text = String(line).replace(/^✓/, "").trim();
+    const d = parseIngredient(text);
+    let name = text;
+    if (d.qty != null) {
+      name = text.replace(/^\s*[^\p{L}]*(?:a|an|one|two|three|four|five|six|half|quarter|dozen)?\s*/iu, "");
+      if (d.unit) name = name.includes(" ") ? name.slice(name.indexOf(" ") + 1) : name;
+      name = name.replace(/^of /, "").trim();
+    }
+    return { qty: d.qty, unit: d.unit, name: name || text, key: canonical(d.item || text) + "|" + (d.unit || "") };
+  }
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  /** Adds lines to a shopping list, summing the same item and unit. Returns {list, added}. */
+  const COUNT_UNITS = new Set("cup clove can tin bunch packet piece pinch sprig stick slice handful glass bowl pod cube".split(" "));
+  /** "3 cup" -> "3 cups": countable units take a plural above one. */
+  function unitFor(unit, q) {
+    if (!unit) return unit;
+    const u = unit.toLowerCase();
+    if (q <= 1 || !COUNT_UNITS.has(u)) return unit;
+    return unit + (/(ch|sh)$/.test(u) ? "es" : "s");
+  }
+  function mergeShopping(existing, adding) {
+    const list = [...existing]; let added = 0;
+    for (const raw of adding.map((x) => String(x).trim()).filter(Boolean)) {
+      const n = shopItem(raw);
+      const at = list.findIndex((x) => shopItem(x).key === n.key);
+      if (at < 0) { list.push(cap(raw)); added++; continue; }
+      const old = shopItem(list[at]);
+      const ticked = list[at].startsWith("✓");
+      if (ticked) { list[at] = cap(raw); added++; }
+      else if (old.qty != null && n.qty != null) { const q = old.qty + n.qty; list[at] = cap([formatAmount(q), unitFor(old.unit, q), old.name].filter(Boolean).join(" ")); }
+    }
+    return { list, added };
+  }
+  const AISLES = ["Vegetables & fruit", "Dairy & eggs", "Meat & fish", "Rice, dals & flours", "Spices & masalas", "Oils, sauces & tins", "Bakery & snacks", "Other"];
+  const AISLE_WORDS = [
+    ["Vegetables & fruit", "onion tomato potato garlic ginger chili leaf coriander mint curry carrot bean pea cabbage cauliflower spinach eggplant okra gourd cucumber capsicum bell pumpkin radish beet lemon lime banana apple mango orange grape berry fruit coconut drumstick yam colocasia mushroom corn lettuce celery spring jackfruit papaya pineapple raw tendli"],
+    ["Spices & masalas", "masala spice powder cumin jeera mustard turmeric haldi chili pepper fenugreek methi asafoetida hing cardamom cinnamon clove bay leaf nutmeg mace saffron fennel ajwain carom coriander seed star anise peppercorn salt kokum tamarind"],
+    ["Meat & fish", "chicken mutton lamb beef pork fish prawn shrimp crab mackerel bangda pomfret kingfish surmai sardine tuna salmon egg-free meat keema bacon ham sausage clam mussel squid"],
+    ["Dairy & eggs", "milk yogurt curd butter ghee cheese paneer cream egg buttermilk khoa khoya condensed"],
+    ["Rice, dals & flours", "rice dal lentil gram flour atta maida semolina rava sooji poha besan chickpea chana toor moong urad masoor rajma bean oat quinna vermicelli sevai sabudana millet ragi jowar bajra noodle pasta"],
+    ["Oils, sauces & tins", "oil vinegar sauce ketchup soy tin can paste jam honey syrup sugar jaggery coconut milk stock"],
+    ["Bakery & snacks", "bread bun pav biscuit cookie rusk cake chip papad nut cashew almond raisin walnut pistachio peanut chocolate cocoa yeast baking"],
+  ].map(([a, w]) => [a, new Set(w.split(" "))]);
+  function aisle(item) {
+    const raw = String(item).toLowerCase();
+    if (/powder|masala|seed/.test(raw)) return "Spices & masalas";
+    if (raw.includes("coconut milk") || /\boil\b/.test(raw)) return "Oils, sauces & tins";
+    if (/green|fresh|leaf|leaves/.test(raw)) return "Vegetables & fruit";
+    const words = canonical(shopItem(item).name).split(" ");
+    for (const [a, set] of AISLE_WORDS) if (words.some((w) => set.has(w))) return a;
+    return "Other";
+  }
+
+  // ------------------------------------------------------------------ festivals (same list as Festivals.kt)
+  const FESTIVALS = [
+    ["Christmas", "🎄", "christmas", ["12-25"], "cake,kuswar,kulkul,kalkal,rose cookie,neureos,nevri,marzipan,plum,doce,bebinca"],
+    ["Sankranti", "🌾", "sankranti", ["2027-01-15", "2028-01-15"], "til,ellu,pongal,sesame,chikki,gajak"],
+    ["Holi", "🎨", "holi", ["2027-03-22", "2028-03-11"], "gujiya,thandai,puran poli,malpua,dahi vada"],
+    ["Eid", "🌙", "eid", ["2027-03-10", "2027-05-17", "2028-02-27", "2028-05-05"], "biryani,sheer khurma,seviyan,sevai,kebab,haleem,phirni"],
+    ["Gudi Padwa & Ugadi", "🌼", "gudi padwa", ["2027-04-07", "2028-03-27"], "puran poli,shrikhand,holige,obbattu,bevu bella,kheer"],
+    ["Ganesh Chaturthi", "🌺", "ganesh", ["2027-09-04", "2028-08-23"], "modak,panchakajjaya,patoli,kheer,usli,sundal,karanji,ladoo"],
+    ["Navratri & Dussehra", "🙏", "navratri", ["2027-10-09", "2028-09-27"], "kheer,sabudana,payasam,halwa,sheera,puri"],
+    ["Diwali", "🪔", "diwali", ["2027-10-29", "2028-10-17"], "ladoo,laddu,chakli,karanji,shankarpali,chivda,barfi,burfi,halwa,kheer,poha,fov,anarsa,shev,mysore pak"],
+  ].map(([name, emoji, tag, dates, dishes]) => ({ name, emoji, tag, dates, dishes: dishes.split(",") }));
+  const dayNo = (iso) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5);
+  /** The next festival within `days` days of `today` ("YYYY-MM-DD"): {festival, days} or null. */
+  function upcomingFestival(today, days = 14) {
+    const t = dayNo(today), y = +today.slice(0, 4);
+    let best = null;
+    for (const f of FESTIVALS) for (const d of f.dates.flatMap((d) => (d.length === 5 ? [y + "-" + d, y + 1 + "-" + d] : [d]))) {
+      const n = dayNo(d) - t;
+      if (n >= 0 && n <= days && (!best || n < best.days)) best = { festival: f, days: n };
+    }
+    return best;
+  }
+  function suitsFestival(f, title, occasion = "") {
+    const o = String(occasion).toLowerCase();
+    if (o.includes(f.tag) || (f.tag === "gudi padwa" && o.includes("ugadi")) || (f.tag === "navratri" && o.includes("dussehra"))) return true;
+    const t = " " + String(title).toLowerCase().replace(/[^\p{L}]+/gu, " ") + " ";
+    return f.dishes.some((d) => new RegExp("\\b" + d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(t));
+  }
+  const festivalWhen = (d) => (d === 0 ? "today" : d === 1 ? "tomorrow" : `in ${d} days`);
+
   const api = {
     canonical, isStaple, haveMatches, rank, parseIngredient, startsWithQuantity, hasUnit,
     parseRecipe, minutes, looksLikeIngredient, guessDiet, guessMethod, isCollection, parseCollection, docText, titleCase,
     scaleLine, formatAmount, durations, timeLabel, clock, recipeOfTheDay, occasionEmoji, splitSpoken,
+    alternatives, toMetric, hasImperial, shopItem, mergeShopping, AISLES, aisle, FESTIVALS, upcomingFestival, suitsFestival, festivalWhen,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.RB = Object.assign(root.RB || {}, api);

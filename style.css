@@ -329,3 +329,85 @@ main > * { animation: fade .25s ease both; }
 .addline .mic { width: 48px; height: 48px; flex: none; margin: 0; background: color-mix(in srgb, var(--gold) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); }
 .addline .mic .sym { width: 24px; height: 24px; }
 .recipe .banner { margin: 12px 0 4px; }
+
+/* ---- Start cooking, metric, notes ---- */
+.startrow { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin: 14px 0 0; }
+.startrow .btn { margin: 0; min-height: 56px; border-radius: 20px; font-size: 1.05rem; }
+.startrow .btn .sym { fill: var(--on-forest); width: 22px; height: 22px; }
+.chip.tile.slim { height: 56px; margin: 0; }
+.scalegrid.five { grid-template-columns: repeat(5, 1fr); }
+.chip.metric { border-color: color-mix(in srgb, var(--gold) 70%, transparent); color: var(--gold); }
+.chip.metric.on { background: var(--gold); border-color: var(--gold); color: var(--bg); }
+.journal { list-style: none; margin: 0; padding: 0; }
+.journal li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); }
+.journal li > div { flex: 1; padding: 8px 0; }
+.journal small { color: var(--gold); font-weight: 600; font-size: .78rem; letter-spacing: .04em; }
+.journal p { margin: 2px 0 0; }
+.dialog textarea { width: 100%; margin: 10px 0; border: 1.5px solid var(--sage-2); border-radius: 14px; padding: 10px 12px; background: var(--bg); }
+
+/* ---- Festival card ---- */
+.festcard { background: color-mix(in srgb, var(--gold) 10%, var(--surface)); border-color: color-mix(in srgb, var(--gold) 60%, transparent); }
+.festemo { font-size: 2.4rem; line-height: 1; padding: 4px 4px 4px 6px; }
+.daycard .chev, .row .chev { color: var(--gold); font-size: 1.6rem; margin-left: auto; padding-right: 6px; }
+
+/* ---- Week plan ---- */
+h2.sect.day small { color: var(--muted); font: 400 .85rem var(--font); }
+h2.sect.day .linkbtn { color: var(--gold); font-weight: 600; font-size: .95rem; }
+.planrow { display: flex; align-items: center; margin: 4px 16px; padding: 4px 4px 4px 14px; border-radius: 18px; background: var(--surface);
+  border: 1px solid var(--border); }
+.planrow .rowtext { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; border: 0; background: none; text-align: left; padding: 8px 0; cursor: pointer; }
+.planrow .rowtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.planrow .emo { font-size: 1.4rem; }
+.savebar .btn .sym { fill: var(--on-forest); width: 22px; height: 22px; }
+.pickerlist { max-height: 46vh; overflow: auto; margin: 4px -6px; }
+.opt.pick { flex-direction: row; align-items: center; gap: 10px; margin: 4px 0; padding: 10px 12px; }
+.opt.pick b { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.daylist .opt { flex-direction: row; justify-content: space-between; align-items: center; margin: 6px 0; }
+
+/* ---- Shopping aisles ---- */
+.aisle { color: var(--gold); font-size: .74rem; font-weight: 700; letter-spacing: .12em; margin: 16px 20px 0; }
+.aisle + .shoplist { margin-bottom: 4px; }
+
+/* ---- Cooking mode ---- */
+.cookmode { display: flex; flex-direction: column; min-height: calc(100dvh - 90px - env(safe-area-inset-top)); padding: 0 18px; }
+.progress { height: 4px; border-radius: 4px; background: var(--border); overflow: hidden; }
+.progress div { height: 100%; background: var(--gold); transition: width .3s ease; }
+.stepview { flex: 1; padding: 22px 2px; }
+.bigstep { font-size: clamp(1.5rem, 6.4vw, 2.1rem); line-height: 1.38; margin: 0 0 18px; }
+.needtitle { font: 700 2rem/1.2 var(--serif); margin: 0 0 10px; color: var(--text); }
+.bigings { margin: 0; padding-left: 1.2em; font-size: 1.3rem; line-height: 1.6; }
+.bigings li::marker { color: var(--gold); }
+.timerchip.big { font-size: 1.05rem; padding: 10px 18px; display: inline-flex; align-items: center; gap: 8px; }
+.handsfree { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--border); background: var(--surface);
+  border-radius: 18px; padding: 10px 14px; margin: 8px 0; cursor: pointer; }
+.handsfree.on { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 12%, var(--surface)); }
+.handsfree div { display: flex; flex-direction: column; min-width: 0; }
+.handsfree small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.handsfree .sym { width: 24px; height: 24px; flex: none; }
+.cooknav { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; padding-bottom: calc(env(safe-area-inset-bottom) + 12px); }
+.btn.big { min-height: 64px; border-radius: 20px; font-size: 1.15rem; margin: 0; }
+.cooknav .btn .sym { width: 24px; height: 24px; }
+.cooknav .btn:not(.ghost) .sym { fill: var(--on-forest); }
+.iconbtn.off .sym { opacity: .4; }
+
+/* ---- Tour ---- */
+.tour { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column;
+  padding: calc(env(safe-area-inset-top) + 12px) 20px calc(env(safe-area-inset-bottom) + 20px); }
+.tour .skip { align-self: flex-end; color: var(--forest); font-weight: 600; padding: 8px; }
+.tourcards { flex: 1; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.tourcards::-webkit-scrollbar { display: none; }
+.tourcard { flex: 0 0 100%; scroll-snap-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 0 12px; max-width: 100%; }
+.tourcircle { width: 120px; height: 120px; border-radius: 50%; background: #23432f; display: grid; place-items: center; margin-bottom: 28px; }
+.tourcircle .sym { width: 58px; height: 58px; fill: #d9bc82; }
+.tourcircle .emo { font-size: 3.6rem; }
+.tourcard h2 { font: 700 2.2rem/1.15 var(--serif); color: var(--text); margin: 0 0 14px; }
+.tourcard p { font-size: 1.1rem; line-height: 1.6; color: var(--muted); max-width: 460px; }
+.tour .dots { display: flex; justify-content: center; gap: 8px; margin: 18px 0; }
+.tour .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
+.tour .dots i.on { width: 10px; height: 10px; background: var(--gold); }
+.tour .btn { max-width: 560px; align-self: center; }
+
+/* ---- Guide ---- */
+.guide h2.sect .sym { width: 22px; height: 22px; flex: none; }
+.guide .ings li { margin: 4px 0; }

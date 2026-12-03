@@ -1,4 +1,4 @@
-/* Recipe Pot — screens. Hash routes: #/ · #/r/ID · #/edit/ID · #/cook · #/text · #/settings */
+/* Recipe Pot — screens. Hash routes: #/ · #/r/ID · #/cookmode/ID · #/edit/ID · #/cook · #/plan · #/shop · #/guide · #/text · #/settings */
 (function () {
   "use strict";
   const { Store, Settings, Gemini, Reader, Collection, STATUS } = RB;
@@ -104,7 +104,17 @@
 
   // ------------------------------------------------------------------ home
 
-  const homeState = { query: "", fav: false, quick: false, meal: null, occasion: null, chapter: null };
+  const homeState = { query: "", fav: false, quick: false, meal: null, occasion: null, chapter: null, festival: null };
+
+  /** Search: every word must match, and local names count ("jeera" finds cumin). */
+  const hayOf = (r) => [r.title, r.author, r.notes, r.cuisine, r.meal, r.diet, r.method,
+    ...r.ingredients.map((i) => i.raw + " " + i.item), ...r.steps.map((s) => s.text)].join(" ").toLowerCase();
+  const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  function matches(r, words) {
+    if (!words.length) return true;
+    const s = hayOf(r);
+    return words.every((w) => RB.alternatives(w).some((alt) => new RegExp("(^|[^\\p{L}\\p{N}])" + esc(alt), "u").test(s)));
+  }
 
   async function home() {
     const all = (await Store.all()).sort((a, b) => b.updatedAt - a.updatedAt);
@@ -122,27 +132,35 @@
     for (const r of saved) for (const o of tags(r.occasion)) occCount[o] = (occCount[o] || 0) + 1;
     const occasions = Object.entries(occCount).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([o]) => o);
     const today = RB.recipeOfTheDay(saved, Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5));
+    const upcoming = RB.upcomingFestival(iso(new Date()));
+    const festCount = upcoming ? saved.filter((r) => RB.suitsFestival(upcoming.festival, r.title, r.occasion)).length : 0;
 
     const list = h("div", { class: "list" });
     const daily = h("div");
     function draw() {
       const words = homeState.query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-      const hay = (r) => [r.title, r.author, r.notes, r.cuisine, r.meal, r.diet, r.method,
-        ...r.ingredients.map((i) => i.raw + " " + i.item), ...r.steps.map((s) => s.text)].join(" ").toLowerCase();
+      const fest = RB.FESTIVALS.find((f) => f.name === homeState.festival);
       const shown = saved.filter((r) => {
         if (homeState.fav && !r.favorite) return false;
         if (homeState.quick && !(total(r) && total(r) <= 30)) return false;
         if (homeState.meal && !tags(r.meal).includes(homeState.meal)) return false;
         if (homeState.occasion && !tags(r.occasion).includes(homeState.occasion)) return false;
         if (homeState.chapter && chapterOf(r) !== homeState.chapter) return false;
-        if (words.length) { const s = hay(r); return words.every((w) => new RegExp("(^|[^\\p{L}\\p{N}])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u").test(s)); }
-        return true;
+        if (fest && !RB.suitsFestival(fest, r.title, r.occasion)) return false;
+        return matches(r, words);
       });
-      const browsing = !words.length && !homeState.fav && !homeState.quick && !homeState.meal && !homeState.occasion && !homeState.chapter;
+      const browsing = !words.length && !homeState.fav && !homeState.quick && !homeState.meal && !homeState.occasion && !homeState.chapter && !fest;
       const toCheck = pending.filter((r) => r.status !== STATUS.PROCESSING);
       fill(daily,
         homeState.chapter ? h("button", { class: "chapterpill", onclick: () => { homeState.chapter = null; draw(); } },
           sym("menu_book"), "Chapter: " + homeState.chapter, h("span", { class: "x" }, "✕")) : null,
+        fest ? h("button", { class: "chapterpill", onclick: () => { homeState.festival = null; draw(); } },
+          fest.emoji + "  For " + fest.name, h("span", { class: "x" }, "✕")) : null,
+        browsing && upcoming && festCount ? h("button", { class: "daycard festcard", onclick: () => { tap(); homeState.festival = upcoming.festival.name; draw(); } },
+          h("span", { class: "festemo" }, upcoming.festival.emoji),
+          h("div", { class: "rowtext" },
+            h("div", { class: "eyebrow" }, `✦  ${upcoming.festival.name.toUpperCase()} ${RB.festivalWhen(upcoming.days).toUpperCase()}`),
+            h("div", { class: "daytitle" }, plural(festCount, "recipe") + " to make")), h("span", { class: "chev" }, "›")) : null,
         browsing && today ? dayCard(today) : null,
         // Recipes waiting to be checked: one tidy banner instead of a long list.
         toCheck.length ? h("div", { class: "banner" }, sym("edit"),
@@ -150,7 +168,7 @@
           h("button", { class: "btn tonal", onclick: () => { reviewSkipped.clear(); go("#/check/" + toCheck[0].id); } }, "Review")) : null);
       fill(list, 
         pending.filter((r) => r.status === STATUS.PROCESSING).map((r) => row(r, () => go("#/edit/" + r.id))),
-        section(homeState.chapter || (words.length ? "Results" : "My recipes"), shown.length),
+        section(fest ? "For " + fest.name : homeState.chapter || (words.length ? "Results" : "My recipes"), shown.length),
         shown.length ? shown.slice(0, 300).map((r) => row(r, () => go("#/r/" + r.id)))
           : h("p", { class: "muted pad" }, saved.length ? "Nothing matches." : "No recipes yet."),
         shown.length > 300 ? h("p", { class: "muted pad" }, `Showing 300 of ${shown.length}. Search to narrow down.`) : null,
@@ -182,6 +200,7 @@
     fill(main, 
       topbar("Recipe Pot", { sub: saved.length ? `${saved.length} RECIPE${saved.length === 1 ? "" : "S"}` : null, actions: [
         h("button", { class: "iconbtn round", "aria-label": "Contents", onclick: () => go("#/contents") }, sym("menu_book", "sym ink")),
+        h("button", { class: "iconbtn round", "aria-label": "Week plan", onclick: () => go("#/plan") }, sym("calendar_month", "sym ink")),
         h("button", { class: "iconbtn round", "aria-label": "Shopping list", onclick: () => go("#/shop") }, sym("shopping_cart", "sym ink"),
           shopCount() ? h("b", { class: "badge" }, shopCount()) : null),
         h("button", { class: "iconbtn round", "aria-label": "Settings", onclick: () => go("#/settings") }, sym("settings", "sym ink"))] }),
@@ -316,12 +335,88 @@
 
   // ------------------------------------------------------------------ recipe view
 
-  /** Adds lines to the shopping list, skipping ones already on it. */
+  /** Adds lines to the shopping list: the same item and unit are added together, repeats dropped. Returns how many are new. */
   function addToShopping(lines) {
-    const list = Settings.shopping;
-    const fresh = lines.filter((l) => !list.some((x) => x.text.toLowerCase() === l.toLowerCase()));
-    Settings.shopping = [...list, ...fresh.map((text) => ({ text, done: false }))];
-    return fresh.length;
+    const cur = Settings.shopping.map((x) => (x.done ? "✓" : "") + x.text);
+    const { list, added } = RB.mergeShopping(cur, lines);
+    Settings.shopping = list.map((l) => (l.startsWith("✓") ? { text: l.slice(1), done: true } : { text: l, done: false }));
+    return added;
+  }
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+  /** A small centred dialog. `body` is a list of nodes; returns a function that closes it. */
+  function dialogBox(title, body, buttons) {
+    const close = () => dlg.remove();
+    const dlg = h("div", { class: "sheetbg", onclick: (e) => e.target === dlg && close() }, h("div", { class: "dialog" },
+      h("h3", {}, title), body, h("div", { class: "row-btns" }, buttons(close))));
+    document.body.append(dlg);
+    return close;
+  }
+
+  // ------------------------------------------------------------------ week plan
+
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const week = () => Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return iso(d); });
+  function dayName(day) {
+    const [t, tm] = week();
+    if (day === t) return "Today";
+    if (day === tm) return "Tomorrow";
+    return new Date(day + "T12:00").toLocaleDateString("en-GB", { weekday: "long" });
+  }
+  const shortDate = (day) => new Date(day + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const niceDate = (day) => new Date(day + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  /** The plan without days already past. */
+  const currentPlan = () => Settings.plan.filter((l) => l.slice(0, 10) >= iso(new Date()));
+
+  function pickDay(r) {
+    dialogBox("Cook it on…", h("div", { class: "daylist" }, week().map((d) => h("button", { class: "opt", onclick: () => {
+      Settings.plan = [...new Set([...currentPlan(), d + "|" + r.id])]; closeIt(); toast("📅 Planned for " + dayName(d));
+    } }, h("b", {}, dayName(d)), h("span", {}, shortDate(d))))), (close) => { closeIt = close; return [h("button", { class: "btn ghost", onclick: close }, "Cancel")]; });
+    var closeIt;
+  }
+
+  async function plan() {
+    const saved = (await Store.all()).filter((r) => r.status === STATUS.SAVED);
+    const byId = new Map(saved.map((r) => [String(r.id), r]));
+    let lines = currentPlan(); Settings.plan = lines;
+    const body = h("div", { class: "list" });
+    const save = (v) => { lines = v; Settings.plan = v; draw(); };
+    function picker(day) {
+      const q = h("input", { type: "search", class: "search", placeholder: "Search" });
+      const list = h("div", { class: "pickerlist" });
+      const drawList = () => {
+        const words = q.value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+        const shown = saved.filter((r) => matches(r, words)).sort((a, b) => (b.favorite - a.favorite) || a.title.localeCompare(b.title)).slice(0, 80);
+        fill(list, shown.map((r) => h("button", { class: "opt pick", onclick: () => { close(); save([...new Set([...lines, day + "|" + r.id])]); } },
+          h("span", { class: "emo" }, recipeEmoji(r)), h("b", {}, r.title))));
+      };
+      q.oninput = drawList; drawList();
+      const close = dialogBox("Cook on " + dayName(day), [q, list], (c) => [h("button", { class: "btn ghost", onclick: c }, "Close")]);
+      q.focus();
+    }
+    function draw() {
+      const entries = lines.map((l) => [l.slice(0, 10), l.slice(11), l]).filter(([, id]) => byId.has(id));
+      fill(body, week().map((d) => [
+        h("h2", { class: "sect day" }, h("span", {}, dayName(d)), h("small", {}, shortDate(d)), h("i", { "aria-hidden": "true" }),
+          h("button", { class: "linkbtn", onclick: () => picker(d) }, "+ Add")),
+        entries.filter(([day]) => day === d).map(([, id, l]) => {
+          const r = byId.get(id);
+          return h("div", { class: "row planrow" },
+            h("button", { class: "rowtext", onclick: () => go("#/r/" + r.id) }, h("span", { class: "emo" }, recipeEmoji(r)), h("span", { class: "rowtitle" }, r.title)),
+            h("button", { class: "iconbtn", "aria-label": "Remove from plan", onclick: () => save(lines.filter((x) => x !== l)) }, icon("x")));
+        })]),
+        entries.length ? h("div", { class: "savebar" }, h("button", { class: "btn wide", onclick: () => {
+          const have = Settings.pantry;
+          const want = entries.flatMap(([, id]) => byId.get(id).ingredients
+            .filter((i) => !i.optional && !RB.isStaple(i.item) && !have.some((x) => RB.haveMatches(x, i.item))).map((i) => (Settings.metric ? RB.toMetric(i.raw) : i.raw)));
+          const n = addToShopping(want);
+          toast(`🛒 ${plural(n, "new item")}, amounts added together`);
+        } }, sym("shopping_cart", "sym ink"), "Shop for the week")) : null);
+      const n = entries.length;
+      main.querySelector(".barsub").textContent = `${n} MEAL${n === 1 ? "" : "S"} PLANNED`;
+    }
+    fill(main, topbar("This week", { back: true, sub: " " }), body);
+    draw();
   }
 
   /** Hands-free: listens once and adds what you say ("onions, two tomatoes and milk") to the shopping list. */
@@ -440,6 +535,9 @@
     if (!r) return go("#/");
     if (detailState.id !== r.id) Object.assign(detailState, { id: r.id, factor: 1, askPhoto: false });
     const factor = detailState.factor;
+    const metric = Settings.metric;
+    const show = (line) => { const l = RB.scaleLine(line, factor); return metric ? RB.toMetric(l) : l; };
+    const imperial = r.ingredients.some((i) => RB.hasImperial(i.raw)) || r.steps.some((x) => RB.hasImperial(x.text));
     const fav = h("button", { class: "iconbtn", "aria-label": r.favorite ? "Remove from favourites" : "Add to favourites",
       onclick: async () => { tap(); r.favorite = !r.favorite; await Store.put(r); render(); } }, sym("favorite", r.favorite ? "sym filled" : "sym ink"));
     const allTags = [...new Set([r.cuisine, r.meal, r.diet, r.method, r.occasion].flatMap(tags))];
@@ -467,38 +565,235 @@
           r.servings && `serves ${RB.formatAmount(+r.servings * factor)}`].filter(Boolean).join(" · ")),
         days != null ? h("p", { class: "gold" }, sym("skillet"), "Last cooked " + (days === 0 ? "today" : days === 1 ? "yesterday" : days + " days ago")) : null,
         allTags.length ? h("div", { class: "tags" }, allTags.map((t) => h("span", { class: "tag" }, RB.titleCase(t)))) : null,
-        h("div", { class: "actiongrid" },
-          tile("skillet", "I cooked this", async () => {
-            tap(); r.lastCooked = Date.now(); await Store.put(r);
-            detailState.askPhoto = !r.cover; // a real photo of the dish makes the collection look its best
-            if (r.cover) toast("Enjoy! Marked as cooked today.");
-            render();
-          }),
-          tile("shopping_cart", "Shopping list", () => {
+        h("div", { class: "startrow" },
+          h("button", { class: "btn startbtn", onclick: () => { tap(); go("#/cookmode/" + r.id); } }, sym("cooking", "sym ink"), "Start cooking"),
+          h("button", { class: "chip tile slim", "aria-label": "Add to shopping list", onclick: () => {
             const have = Settings.pantry;
-            const lines = r.ingredients.filter((i) => !RB.isStaple(i.item) && !have.some((x) => RB.haveMatches(x, i.item))).map((i) => RB.scaleLine(i.raw, factor));
-            const n = addToShopping(lines); toast(`🛒 Added ${n} item${n === 1 ? "" : "s"}`);
-          }),
+            const lines = r.ingredients.filter((i) => !RB.isStaple(i.item) && !have.some((x) => RB.haveMatches(x, i.item))).map((i) => show(i.raw));
+            const n = addToShopping(lines);
+            toast(n === lines.length ? `🛒 Added ${plural(n, "item")}` : `🛒 Added ${n}, updated ${lines.length - n} already on the list`);
+          } }, sym("shopping_cart"))),
+        h("div", { class: "actiongrid" },
+          tile("skillet", "I cooked this", () => { tap(); cookedNote(r); }),
+          tile("calendar_month", "Add to plan", () => pickDay(r)),
           tile("ios_share", "Share card", () => shareCard(r, factor).catch((e) => toast("Couldn't make the card: " + e.message)))),
         detailState.askPhoto ? h("div", { class: "banner" }, sym("photo_camera"),
           h("div", { class: "rowtext" }, h("div", { class: "bannertitle" }, "Enjoy!"), h("div", { class: "rowsub" }, "Add a photo of your dish?")),
           h("button", { class: "btn tonal", onclick: () => { detailState.askPhoto = false; photoInput.click(); } }, "Add photo"),
           h("button", { class: "iconbtn", "aria-label": "Not now", onclick: () => { detailState.askPhoto = false; render(); } }, icon("x"))) : null,
         section2("Ingredients"),
-        h("div", { class: "scalegrid" }, [0.5, 1, 2, 3].map((v) => h("button", { class: "chip" + (factor === v ? " on" : ""),
-          onclick: () => { detailState.factor = v; detail(id); } }, v === 1 ? "Original" : RB.formatAmount(v) + "×"))),
-        h("ul", { class: "ings" }, r.ingredients.map((i) => h("li", {}, RB.scaleLine(i.raw, factor) + (i.optional && !/optional/i.test(i.raw) ? " (optional)" : "")))),
+        h("div", { class: "scalegrid" + (imperial || metric ? " five" : "") },
+          imperial || metric ? h("button", { class: "chip metric" + (metric ? " on" : ""), onclick: () => { tap(); Settings.metric = !metric; detail(id); } }, "g / ml") : null,
+          [0.5, 1, 2, 3].map((v) => h("button", { class: "chip" + (factor === v ? " on" : ""),
+            onclick: () => { detailState.factor = v; detail(id); } }, v === 1 && !(imperial || metric) ? "Original" : RB.formatAmount(v) + "×"))),
+        h("ul", { class: "ings" }, r.ingredients.map((i) => h("li", {}, show(i.raw) + (i.optional && !/optional/i.test(i.raw) ? " (optional)" : "")))),
         section2("Method"),
-        h("ol", { class: "steps" }, r.steps.map((s, n) => h("li", {}, s.text,
+        h("ol", { class: "steps" }, r.steps.map((s, n) => h("li", {}, metric ? RB.toMetric(s.text) : s.text,
           RB.durations(s.text).length ? h("div", { class: "timers" }, RB.durations(s.text).map((d) =>
             h("button", { class: "timerchip", onclick: () => startTimer(`Step ${n + 1} · ${d.label}`, d.seconds) }, sym("timer"), "Start " + d.label))) : null))),
+        r.journal?.length ? [section2("Your notes"), h("ul", { class: "journal" }, r.journal.map((line) => {
+          const [d, note] = line.split("\t");
+          return h("li", {}, h("div", {}, h("small", {}, niceDate(d)), h("p", {}, note)),
+            h("button", { class: "iconbtn", "aria-label": "Delete note", onclick: async () => { r.journal = r.journal.filter((x) => x !== line); await Store.put(r); render(); } }, icon("x")));
+        }))] : null,
         r.notes ? [section2("Notes"), h("p", { class: "notes" }, r.notes)] : null,
         // The original pages, kept like a keepsake.
         r.photos?.length ? [section2(isFamily(r) ? "Aayi's original page" : "Original page"), photoStrip(r.photos, "small")] : null,
         r.cover ? h("button", { class: "linkbtn", onclick: async () => { delete r.cover; await Store.put(r); render(); } }, "Remove my photo") : null));
   }
+  /** "How did it go?" after cooking: marks it cooked, keeps a dated note, then offers a photo. */
+  function cookedNote(r, after) {
+    const ta = h("textarea", { rows: 3, placeholder: "e.g. Less chilli, doubled for guests" });
+    const save = async (close) => {
+      close();
+      r.lastCooked = Date.now();
+      const note = ta.value.trim().replace(/\s*\n\s*/g, " ");
+      if (note) r.journal = [iso(new Date()) + "\t" + note, ...(r.journal || [])];
+      await Store.put(r);
+      detailState.id = r.id; detailState.askPhoto = !r.cover; // a real photo of the dish makes the collection look its best
+      if (r.cover) toast("Enjoy! Marked as cooked today.");
+      if (after) after(); else render();
+    };
+    dialogBox("How did it go?", [h("p", { class: "muted" }, "A note for next time, kept with the recipe (optional)."), ta],
+      (close) => [h("button", { class: "btn ghost", onclick: close }, "Cancel"), h("button", { class: "btn", onclick: () => save(close) }, "Save")]);
+    ta.focus();
+  }
+
   /** Recipe-page heading with a gold hairline. */
   const section2 = (text) => h("h2", { class: "sect" }, h("span", {}, text), h("i", { "aria-hidden": "true" }));
+
+  // ------------------------------------------------------------------ cooking mode
+
+  /** Stops cooking mode's voice when you leave the screen. */
+  let leaveCookMode = null;
+
+  /** Hands-free cooking: one step at a time in big letters, read aloud, moved on by voice. The screen stays on. */
+  async function cookMode(id) {
+    const r = await Store.get(id);
+    if (!r) return go("#/");
+    const conv = (t) => (Settings.metric ? RB.toMetric(t) : t);
+    const ings = r.ingredients.map((i) => conv(i.raw)), steps = r.steps.map((x) => conv(x.text));
+    const pages = 1 + steps.length;
+    let page = 0, handsFree = false, rec = null, heard = "", gone = false;
+    let speak = localStorage.getItem("readAloud") !== "0";
+    try { wakeLock = wakeLock || (await navigator.wakeLock?.request("screen")); } catch {}
+    const synth = window.speechSynthesis;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const pageText = () => (page === 0 ? "You will need: " + ings.join(", ") : `Step ${page}. ${steps[page - 1]}`);
+    function say(t) {
+      if (!synth || !speak) { listen(); return; }
+      synth.cancel();
+      const u = new SpeechSynthesisUtterance(t);
+      u.lang = "en-IN"; u.rate = 0.95;
+      u.onend = () => listen();
+      synth.speak(u);
+    }
+    function listen() {
+      if (!handsFree || !SR || gone || synth?.speaking) return;
+      try { rec?.abort(); } catch {}
+      rec = new SR();
+      rec.lang = navigator.language || "en-IN"; rec.interimResults = false; rec.maxAlternatives = 1;
+      rec.onresult = (e) => command(e.results[0][0].transcript);
+      rec.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") { handsFree = false; draw(); toast("Allow the microphone for hands-free"); }
+      };
+      rec.onend = () => setTimeout(() => { if (handsFree && !gone && !synth?.speaking) listen(); }, 350);
+      try { rec.start(); } catch {}
+    }
+    function command(said) {
+      const t = said.toLowerCase();
+      heard = said;
+      if (/\b(next|continue|done|forward)\b/.test(t)) { if (page < pages - 1) goTo(page + 1); else say("That was the last step. Enjoy!"); }
+      else if (/\b(back|previous|before)\b/.test(t)) goTo(page - 1);
+      else if (/\b(repeat|again|read)\b/.test(t)) say(pageText());
+      else if (/\bingredients\b/.test(t)) goTo(0);
+      else if (/\b(stop|cancel)\b/.test(t) && timers.length) { timers.splice(0); tickTimers(); say("Timers stopped"); }
+      else if (/\b(timer|start)\b/.test(t)) {
+        const d = RB.durations(steps[page - 1] || "")[0] || RB.durations(said)[0];
+        if (d) { startTimer(`Step ${page} · ${d.label}`, d.seconds); say("Timer started for " + d.label); }
+        else say("Say, for example, start timer 5 minutes");
+      } else { draw(); listen(); }
+    }
+    function goTo(n) { if (n < 0 || n >= pages) return; page = n; tap(); draw(); say(pageText()); }
+    leaveCookMode = () => { gone = true; handsFree = false; try { rec?.abort(); } catch {} synth?.cancel(); leaveCookMode = null; };
+
+    const sub = h("div", { class: "barsub" });
+    const speaker = h("button", { class: "iconbtn", "aria-label": "Read aloud", onclick: () => {
+      speak = !speak; localStorage.setItem("readAloud", speak ? "1" : "0"); if (speak) say(pageText()); else synth?.cancel(); draw();
+    } }, sym("volume_up", "sym"));
+    const body = h("div", { class: "cookmode" });
+    function draw() {
+      sub.textContent = page === 0 ? "INGREDIENTS" : `STEP ${page} OF ${steps.length}`;
+      speaker.classList.toggle("off", !speak);
+      const last = page === pages - 1;
+      const times = page ? RB.durations(steps[page - 1]) : [];
+      fill(body,
+        h("div", { class: "progress" }, h("div", { style: `width:${Math.round(((page + 1) / pages) * 100)}%` })),
+        h("div", { class: "stepview" }, page === 0
+          ? [h("h2", { class: "needtitle" }, "You will need"), h("ul", { class: "bigings" }, ings.map((x) => h("li", {}, x)))]
+          : [h("p", { class: "bigstep" }, steps[page - 1]),
+            times.length ? h("div", { class: "timers" }, times.map((d) => h("button", { class: "timerchip big", onclick: () => { tap(); startTimer(`Step ${page} · ${d.label}`, d.seconds); } }, sym("timer"), "Start " + d.label))) : null]),
+        h("button", { class: "handsfree" + (handsFree ? " on" : ""), onclick: () => {
+          if (!SR) { toast("Voice commands aren't available in this browser"); return; }
+          handsFree = !handsFree;
+          if (handsFree) say("Hands free is on. Say next, back, repeat or start timer."); else { try { rec?.abort(); } catch {} }
+          draw();
+        } }, sym("mic", "sym"), h("div", {}, h("b", {}, handsFree ? "Hands-free is on" : "Hands-free: tap to turn on"),
+          h("small", {}, handsFree && heard ? `Heard: “${heard}”` : "Say “next”, “back”, “repeat” or “start timer”"))),
+        h("div", { class: "cooknav" },
+          h("button", { class: "btn ghost big", disabled: page === 0, onclick: () => goTo(page - 1) }, sym("skip_previous", "sym ink"), "Back"),
+          h("button", { class: "btn big", onclick: () => {
+            if (!last) return goTo(page + 1);
+            handsFree = false; try { rec?.abort(); } catch {} synth?.cancel();
+            cookedNote(r, () => go("#/r/" + r.id));
+          } }, last ? "Finished" : page === 0 ? "Start" : "Next", last ? null : sym("skip_next", "sym ink"))));
+    }
+    const bar = topbar(r.title, { back: true, actions: [speaker] });
+    bar.querySelector(".titles").append(sub);
+    fill(main, bar, body);
+    draw();
+    say(pageText());
+  }
+
+  // ------------------------------------------------------------------ tour and guide
+
+  const TOUR = [
+    [null, "Welcome to Recipe Pot", "Aayi's recipes and yours, together in one pot. Here is a quick look round — it takes a minute."],
+    ["add", "Add a recipe", "Tap the round gold + to photograph a recipe card or notebook page, import a PDF or Word file, or paste text copied with Live Text."],
+    ["search", "Find it again", "Search by name or ingredient — local names work too: jeera, tendli, kothimbir, bhindi. Tap the pills to show breakfasts, desserts, festival dishes and more, or open Contents to browse by chapter."],
+    ["restaurant", "What can I cook?", "Tell it what's in your kitchen and it shows the dishes you can make now, and what's missing for the rest. Things you tick off on the shopping list are remembered as bought."],
+    ["cooking", "Cook hands-free", "On a recipe, tap Start cooking: one step at a time in big letters, read aloud. Turn on Hands-free and just say “next”, “back”, “repeat” or “start timer”."],
+    ["calendar_month", "Plan and shop", "Plan the week with the calendar button, then shop for the week in one tap. The list adds amounts together and sorts items by shop section. Tap the microphone to add things by voice."],
+    ["skillet", "Make it yours", "After cooking, tap I cooked this to keep a note for next time and add a photo of your dish. Recipes added on the Android phone arrive here by themselves."],
+  ];
+  function showTour() {
+    let i = 0;
+    const done = () => { Settings.tourSeen = true; ov.remove(); };
+    const cards = h("div", { class: "tourcards", onscroll: () => { clearTimeout(cards.t); cards.t = setTimeout(() => { const n = Math.round(cards.scrollLeft / cards.clientWidth); if (n !== i) { i = n; draw(); } }, 120); } },
+      TOUR.map(([ic, title, text]) => h("div", { class: "tourcard" },
+        h("div", { class: "tourcircle" }, ic ? sym(ic, "sym") : h("span", { class: "emo" }, "🍲")),
+        h("h2", {}, title), h("p", {}, text))));
+    const dots = h("div", { class: "dots" });
+    const next = h("button", { class: "btn wide big", onclick: () => {
+      if (i === TOUR.length - 1) return done();
+      i += 1; draw(); const to = i * cards.clientWidth; cards.scrollTo({ left: to, behavior: "smooth" });
+      setTimeout(() => { if (Math.abs(cards.scrollLeft - to) > 4) cards.scrollLeft = to; }, 600);
+    } });
+    function draw() {
+      fill(dots, TOUR.map((_, n) => h("i", { class: n === i ? "on" : "" })));
+      next.textContent = i === TOUR.length - 1 ? "Start cooking" : "Next";
+    }
+    const ov = h("div", { class: "tour", role: "dialog", "aria-label": "Tour" },
+      h("button", { class: "linkbtn skip", onclick: done }, "Skip"), cards, dots, next);
+    document.body.append(ov);
+    draw();
+  }
+
+  const GUIDE = [
+    ["add", "Adding recipes", [
+      "Tap the round gold + and choose Take or choose photos for recipe cards, notebook or cookbook pages. Several pages make one recipe.",
+      "Import a file reads PDFs, Word documents, text, and Recipe Pot collection files (.json).",
+      "Paste, type or dictate: copy text from a photo with Live Text (press and hold the text in Photos) and paste it in.",
+      "New recipes wait under “to check”. Tap Review to go through them one by one, fix anything misread, then Save & next.",
+      "Handwriting reads best with a free Gemini key (Settings)."]],
+    ["search", "Finding recipes", [
+      "Search looks at names, ingredients and steps. Local names work: jeera finds cumin, tendli finds ivy gourd, kothimbir finds coriander leaves.",
+      "The pills show favourites, quick dishes (30 minutes or less), each meal and course, and occasions.",
+      "Contents (the book button) lists every chapter: Aayi's books first, then cookbooks, then your own.",
+      "Before a festival, a card on the home screen shows the dishes usually made for it."]],
+    ["restaurant", "What can I cook?", [
+      "Add what you have; recipes are ranked by how few things are missing. Salt, oil, sugar and water are always assumed.",
+      "Ticking an item on the shopping list adds it to what you have."]],
+    ["cooking", "Cooking mode", [
+      "On a recipe, tap Start cooking. The ingredients come first, then one step per screen. The screen stays on.",
+      "The speaker button reads each step aloud.",
+      "Turn on Hands-free and say “next”, “back”, “repeat”, “ingredients”, “start timer” or “stop”. The first time, allow the microphone.",
+      "Tap a time such as “Start 10 min” to set a timer; it rings when done."]],
+    ["timer", "On a recipe", [
+      "½×, 2× and 3× scale the amounts. g / ml (shown when a recipe uses cups, pounds or °F) changes them to metric.",
+      "The cart adds what you don't already have to the shopping list. Add to plan puts it on a day this week.",
+      "I cooked this keeps a dated note for next time (shown under Your notes) and offers to add a photo of your dish.",
+      "Print and Share card make a neat page to print or send on WhatsApp."]],
+    ["calendar_month", "Week plan", [
+      "The calendar button shows today and the next six days. Tap + Add to choose a dish for a day.",
+      "Shop for the week puts everything on the list in one go; the same items are added together."]],
+    ["shopping_cart", "Shopping list", [
+      "Items are sorted by shop section: vegetables, dairy, spices and so on.",
+      "Tap the microphone and say “onions, two tomatoes and milk”. Amounts of the same thing are added together.",
+      "Tick items in the shop; Clear ticked tidies up. Share list sends it on WhatsApp."]],
+    ["cloud_upload", "Backup and the Android phone", [
+      "Settings → Export all recipes saves everything, including your notes, as one file for Files or iCloud Drive.",
+      "Add Recipe Pot to your Home Screen so the iPhone keeps your recipes permanently.",
+      "Recipes sent from the Android app (Settings → Send to iPhone there) arrive here by themselves when you open Recipe Pot."]],
+  ];
+  function guide() {
+    fill(main, topbar("Guide", { back: true, sub: "HOW TO USE RECIPE POT" }),
+      h("div", { class: "pad guide" },
+        h("button", { class: "btn ghost wide", onclick: showTour }, "Take the tour again"),
+        GUIDE.map(([ic, title, points]) => [
+          h("h2", { class: "sect" }, sym(ic), h("span", {}, title), h("i", { "aria-hidden": "true" })),
+          h("ul", { class: "ings" }, points.map((p) => h("li", {}, p)))])));
+  }
 
   // ------------------------------------------------------------------ contents
 
@@ -534,22 +829,33 @@
     function add() {
       const fresh = input.value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
       input.value = "";
-      if (fresh.length) save([...list, ...fresh.map((text) => ({ text, done: false }))]);
+      if (fresh.length) { addToShopping(fresh); list = Settings.shopping; draw(); }
     }
     function draw() {
       const toBuy = list.filter((x) => !x.done), bought = list.filter((x) => x.done);
+      // Grouped the way the shop is laid out.
+      const groups = RB.AISLES.map((a) => [a, toBuy.filter((x) => RB.aisle(x.text) === a)]).filter(([, xs]) => xs.length);
+      const tick = (x, on) => {
+        tap(); x.done = on; save(list);
+        if (on) { // bought things count as in the pantry for "What can I cook?"
+          const name = RB.canonical(RB.shopItem(x.text).name);
+          if (name && !Settings.pantry.some((p) => RB.canonical(p) === name)) Settings.pantry = [...Settings.pantry, name];
+        }
+      };
+      const item = (x) => h("li", { class: x.done ? "done" : "" },
+        h("label", {}, h("input", { type: "checkbox", checked: x.done, onchange: (e) => tick(x, e.target.checked) }), h("span", {}, x.text)),
+        h("button", { class: "iconbtn", "aria-label": "Remove " + x.text, onclick: () => save(list.filter((y) => y !== x)) }, icon("x")));
       fill(body,
         h("div", { class: "actiongrid two" },
           h("button", { class: "chip tile", disabled: !toBuy.length, onclick: async () => {
-            const text = "🛒 Shopping list\n" + toBuy.map((x) => "• " + x.text).join("\n");
+            const text = "🛒 Shopping list\n" + groups.map(([a, xs]) => "\n" + a + "\n" + xs.map((x) => "• " + x.text).join("\n")).join("\n");
             if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === "AbortError") return; } }
             await navigator.clipboard?.writeText(text); toast("Copied to clipboard");
           } }, sym("ios_share"), h("span", {}, "Share list")),
           h("button", { class: "chip tile", disabled: !bought.length, onclick: () => save(toBuy) }, sym("check_circle"), h("span", {}, "Clear ticked"))),
         !list.length ? h("p", { class: "muted pad" }, "Your list is empty. Tap the microphone and say what you need, or tap Shopping list on a recipe.") : null,
-        h("ul", { class: "shoplist" }, [...toBuy, ...bought].map((x) => h("li", { class: x.done ? "done" : "" },
-          h("label", {}, h("input", { type: "checkbox", checked: x.done, onchange: (e) => { tap(); x.done = e.target.checked; save(list); } }), h("span", {}, x.text)),
-          h("button", { class: "iconbtn", "aria-label": "Remove " + x.text, onclick: () => save(list.filter((y) => y !== x)) }, icon("x"))))));
+        [...groups, ...(bought.length ? [["In the basket", bought]] : [])].map(([a, xs]) =>
+          [h("div", { class: "aisle" }, a.toUpperCase()), h("ul", { class: "shoplist" }, xs.map(item))]));
     }
     draw();
     fill(main, topbar("Shopping list", { back: true }),
@@ -718,6 +1024,9 @@
 
     fill(main, 
       topbar("Settings", { back: true }),
+      h("section", { class: "pad" }, h("div", { class: "row-btns" },
+        h("button", { class: "btn", onclick: () => go("#/guide") }, "How to use Recipe Pot"),
+        h("button", { class: "btn ghost", onclick: showTour }, "Take the tour"))),
       h("section", { class: "pad" },
         h("h2", {}, "Read handwriting with Gemini (free)"),
         h("p", {}, "The built-in reader works offline but can't really read handwriting. Google's Gemini can, and its free tier is plenty for a recipe collection. No credit card is needed."),
@@ -737,8 +1046,13 @@
         h("p", { class: "muted small" }, "With a key set, photos and imported text are sent to Google to be read. On the free tier Google may use them to improve its products, so don't scan anything private. The key is stored only on this phone.")),
       h("section", { class: "pad" },
         h("h2", {}, "Family recipes"),
-        h("p", {}, "Load or update the shared family collection. Only recipes you don't have yet are added."),
-        h("button", { class: "btn", onclick: familyDialog }, "Load family recipes")),
+        h("p", {}, "Load or update the shared family collection. Only recipes you don't have yet are added. Recipes sent from the Android app arrive by themselves each time you open Recipe Pot."),
+        h("div", { class: "row-btns" },
+          h("button", { class: "btn", onclick: familyDialog }, "Load family recipes"),
+          localStorage.getItem("familyPass") ? h("button", { class: "btn ghost", onclick: async () => {
+            try { const n = await Collection.loadUpdates(true); toast(n ? `Added ${plural(n, "recipe")} from Android` : "You have everything from Android ✓"); }
+            catch (e) { toast("Couldn't check: " + e.message); }
+          } }, "Check for new recipes") : null)),
       h("section", { class: "pad" },
         h("h2", {}, "Your collection"),
         h("p", {}, "Save every recipe as one file: a backup (to Files, iCloud Drive or Google Drive), or to load on the Android app or another phone with Import. Photos are not included."),
@@ -759,11 +1073,15 @@
   let rendering = 0;
   async function render() {
     const ticket = ++rendering;
+    leaveCookMode?.();
     urls.forEach(URL.revokeObjectURL); urls = [];
     const [, route, id] = (location.hash || "#/").match(/^#\/([a-z]*)\/?(\d*)/) || [];
     if (ticket !== rendering) return;
     window.scrollTo(0, 0);
     if (route === "r") return detail(id);
+    if (route === "cookmode") return cookMode(id);
+    if (route === "plan") return plan();
+    if (route === "guide") return guide();
     if (route === "edit") return edit(id);
     if (route === "check") return edit(id, true);
     if (route === "contents") return contents();
@@ -788,6 +1106,11 @@
 
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
-  render().finally(() => setTimeout(() => document.getElementById("splash")?.classList.add("gone"), 500));
+  render().finally(() => {
+    setTimeout(() => document.getElementById("splash")?.classList.add("gone"), 500);
+    if (!Settings.tourSeen) setTimeout(showTour, 700);
+    // Recipes sent from the Android app (family-updates.enc.json), if this phone has the family passphrase.
+    Collection.loadUpdates().then((n) => { if (n) { toast(`🌿 ${plural(n, "new recipe")} from Android`); if (!location.hash || location.hash === "#/") home(); } }).catch(() => {});
+  });
   Store.tidyTitles?.().catch(() => {}); // older recipes get the same Title Case; the list refreshes itself
 })();

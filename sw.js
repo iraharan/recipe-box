@@ -1,6 +1,6 @@
 // Offline support: the app shell is served from cache (refreshed in the background);
 // reading libraries from the CDN are cached the first time they are used.
-const SHELL = "recipebox-shell-v13";
+const SHELL = "recipebox-shell-v14";
 const LIBS = "recipebox-libs-v1";
 const FILES = ["./", "index.html", "style.css", "parser.js", "store.js", "icons.js", "app.js", "manifest.webmanifest",
   "icon.svg", "fonts/kalidoscope-regular.woff2", "fonts/kalidoscope-medium.woff2", "fonts/kalidoscope-bold.woff2", "fonts/cormorant-semibold.woff2", "fonts/cormorant-bold.woff2", "icon-180.png", "icon-192.png", "icon-512.png"];
@@ -18,7 +18,7 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   if (url.hostname.endsWith("googleapis.com")) return; // Gemini: always live
   if (url.origin === location.origin) {
-    if (url.pathname.endsWith("family.enc.json")) return; // always fetch the newest family collection
+    if (url.pathname.endsWith(".enc.json")) return; // always fetch the newest family collection and updates
     // Stale-while-revalidate: instant from cache, updated for next time.
     e.respondWith(caches.open(SHELL).then(async (c) => {
       const hit = await c.match(e.request, { ignoreSearch: true });

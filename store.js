@@ -103,6 +103,14 @@
     /** Shopping list: [{ text, done }]. */
     get shopping() { try { return JSON.parse(localStorage.getItem("shopping")) || []; } catch { return []; } },
     set shopping(v) { localStorage.setItem("shopping", JSON.stringify(v)); },
+    /** Show cups, pounds and °F in metric. */
+    get metric() { return localStorage.getItem("metric") === "1"; },
+    set metric(v) { localStorage.setItem("metric", v ? "1" : "0"); },
+    /** Week plan: ["YYYY-MM-DD|recipeId"]. */
+    get plan() { try { return JSON.parse(localStorage.getItem("plan")) || []; } catch { return []; } },
+    set plan(v) { localStorage.setItem("plan", JSON.stringify(v)); },
+    get tourSeen() { return localStorage.getItem("tourSeen") === "1"; },
+    set tourSeen(v) { localStorage.setItem("tourSeen", v ? "1" : "0"); },
   };
 
   // ------------------------------------------------------------------ Gemini (free key, called straight from the phone)
@@ -449,8 +457,18 @@ Rules:
     const add = [], fix = [];
     for (const d of drafts) {
       const old = existing.get(d.title.toLowerCase());
-      if (old) { if (!old.author && d.author) { old.author = d.author; fix.push(old); } continue; }
+      if (old) {
+        let changed = false;
+        if (!old.author && d.author) { old.author = d.author; changed = true; }
+        // Cooking notes from the other phone are merged in (newest first, no repeats).
+        const notes = [...new Set([...(d.journal || []), ...(old.journal || [])])].sort().reverse();
+        if (notes.length !== (old.journal || []).length) { old.journal = notes; changed = true; }
+        if (changed) fix.push(old);
+        continue;
+      }
       const r = applyDraft(newRecipe({}), d, STATUS.SAVED, null);
+      if (d.journal?.length) r.journal = d.journal;
+      if (d.favorite) r.favorite = true;
       existing.set(d.title.toLowerCase(), r);
       add.push(r);
     }
@@ -470,6 +488,7 @@ Rules:
           prep_minutes: r.prepMinutes ? +r.prepMinutes : null, cook_minutes: r.cookMinutes ? +r.cookMinutes : null,
           meal: list(r.meal), cuisine: list(r.cuisine), diet: list(r.diet), method: list(r.method), occasion: list(r.occasion),
           notes: r.notes || null, ingredients: r.ingredients.map((i) => i.raw), steps: r.steps.map((s) => s.text),
+          ...(r.journal?.length ? { journal: r.journal } : {}), ...(r.favorite ? { favorite: true } : {}),
         })),
       };
     },
@@ -477,7 +496,30 @@ Rules:
     async loadFamily(passphrase) {
       const res = await fetch("family.enc.json", { cache: "no-cache" });
       if (!res.ok) throw new Error("The family recipes file isn't available right now.");
+      const result = await importDrafts(RB.parseCollection(await decryptFile(await res.json(), passphrase)));
+      localStorage.setItem("familyPass", passphrase.trim());
+      return result;
+    },
+    /**
+     * Recipes sent from the Android app (Settings → Send to iPhone), locked with the same passphrase.
+     * Returns the number of new recipes, or 0 when nothing changed since last time.
+     */
+    async loadUpdates(force = false) {
+      const pass = localStorage.getItem("familyPass");
+      if (!pass) return 0;
+      const res = await fetch("family-updates.enc.json", { cache: "no-cache" });
+      if (!res.ok) return 0;
       const enc = await res.json();
+      if (!force && localStorage.getItem("updatesIv") === enc.iv) return 0;
+      const { added } = await importDrafts(RB.parseCollection(await decryptFile(enc, pass)));
+      localStorage.setItem("updatesIv", enc.iv);
+      return added;
+    },
+  };
+
+  /** Opens a passphrase-locked collection (AES-256-GCM, key from PBKDF2-SHA256; see import/make-family.js). */
+  async function decryptFile(enc, passphrase) {
+    {
       const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
       const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(passphrase.trim()), "PBKDF2", false, ["deriveKey"]);
       const key = await crypto.subtle.deriveKey(
@@ -486,10 +528,9 @@ Rules:
       let plain;
       try { plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(enc.iv) }, key, b64(enc.data)); }
       catch { throw new Error("That passphrase isn't right."); }
-      localStorage.setItem("familyPass", passphrase.trim());
-      return importDrafts(RB.parseCollection(JSON.parse(new TextDecoder().decode(plain))));
-    },
-  };
+      return JSON.parse(new TextDecoder().decode(plain));
+    }
+  }
 
   root.RB = Object.assign(RB, { Store, Settings, Gemini, Reader, Collection, STATUS, newRecipe, applyDraft, pickModel, toJpeg });
 })(globalThis);
