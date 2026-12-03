@@ -219,6 +219,7 @@ peanut|shengdana kadlekai groundnut`;
     const qm = numberedStep.test(rest) ? null : rest.match(qtyRe);
     if (qm) {
       qty = parseQty(qm[1]);
+      if (!Number.isFinite(qty)) qty = null; // "1/0" is a typo, not infinity
       rest = rest.slice(qm[0].length);
     } else {
       const first = rest.split(" ")[0].toLowerCase();
@@ -455,14 +456,14 @@ peanut|shengdana kadlekai groundnut`;
 
   // ------------------------------------------------------------------ kitchen helpers (same rules as Android's Kitchen.kt)
   const FRACTIONS = { "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125 };
-  const AMOUNT = /(\d+\s+\d+\/\d+|\d+[½¼¾⅓⅔⅛]|\d+\/\d+|\d+(?:[.,]\d+)?|[½¼¾⅓⅔⅛])(\s*(?:-|–|to)\s*(\d+(?:[.,]\d+)?))?/;
+  const AMOUNT = /(\d+\s+\d+\/\d+|\d+\s*[½¼¾⅓⅔⅛]|\d+\/\d+|\d+(?:[.,]\d+)?|[½¼¾⅓⅔⅛])(\s*(?:-|–|to)\s*(\d+(?:[.,]\d+)?))?/;
   function amountValue(token) {
     const t = token.trim().replace(",", ".");
     if (t.length === 1 && FRACTIONS[t] != null) return FRACTIONS[t];
     const last = t[t.length - 1];
     if (FRACTIONS[last] != null) return +t.slice(0, -1) + FRACTIONS[last];
     if (/\s/.test(t)) { const [w, f] = t.split(/\s+/); return +w + amountValue(f); }
-    if (t.includes("/")) { const [a, b] = t.split("/"); return +a / +b; }
+    if (t.includes("/")) { const [a, b] = t.split("/"); return +b ? +a / +b : null; }
     const n = parseFloat(t); return Number.isNaN(n) ? null : n;
   }
   /** Kitchen-friendly number: 0.5 -> "½", 1.25 -> "1¼", 2 -> "2", 2.4 -> "2.4". */
@@ -547,7 +548,7 @@ peanut|shengdana kadlekai groundnut`;
 
 
   // ------------------------------------------------------------------ metric (same rules as Units.kt)
-  const NUM = String.raw`\d+\s+\d+\/\d+|\d+[½¼¾⅓⅔⅛]|\d+\/\d+|\d+(?:[.,]\d+)?|[½¼¾⅓⅔⅛]`;
+  const NUM = String.raw`\d+\s+\d+\/\d+|\d+\s*[½¼¾⅓⅔⅛]|\d+\/\d+|\d+(?:[.,]\d+)?|[½¼¾⅓⅔⅛]`;
   const MEASURE = new RegExp(`(${NUM})(?:\\s*(?:-|–|to)\\s*(${NUM}))?[\\s-]*(fl\\.?\\s*oz\\.?|fluid\\s+ounces?|lbs?\\.?|pounds?|oz\\.?|ounces?|cups?|quarts?|qts?\\.?|pints?|gallons?|inch(?:es)?|[″”"])(?!\\p{L})`, "giu");
   const TEMP = /(\d{2,3})\s*(?:°\s*F\b|[Dd]egrees?\s*(?:F\b|[Ff]ahrenheit)|F\b)/g;
   function unitFactor(u) {
@@ -597,6 +598,25 @@ peanut|shengdana kadlekai groundnut`;
   }
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   /** Adds lines to a shopping list, summing the same item and unit. Returns {list, added}. */
+  // ---- Veg / vegan / non-veg, from the ingredients and title. As on Indian food labels, eggs count as non-veg.
+  const dietWords = (w) => w.trim().split(/\s+/).join("|");
+  const NON_VEG = new RegExp("\\b(?:" + dietWords(`chicken mutton lamb goat beef pork bacon ham sausage salami pepperoni turkey duck keema kheema mince meat meatball
+    liver kidney trotters paya fish prawn shrimp crab lobster squid calamari cuttlefish octopus clam mussel oyster scallop
+    anchovy sardine mackerel bangda bangdo pomfret surmai kingfish seer tuna salmon cod tilapia rohu hilsa bombil tisrya
+    shinanio shinaneo kolambi sungta bangude kube xinaneo catfish ladyfish shellfish shark eel trout herring basa rawas ghol mandeli tarli lepo shetuk modso gelatin gelatine egg yolk`) + ")(?:s|es)?\\b", "i");
+  const DAIRY = new RegExp("\\b(?:" + dietWords(`milk butter ghee cream cheese paneer yogurt yoghurt curd dahi buttermilk chaas khoa khoya mawa malai whey honey lassi
+    custard mayonnaise mayo icecream`) + ")s?\\b|\\bice cream\\b", "i");
+  const NOT_REALLY = new RegExp("\\b(?:eggless|egg[- ]free|no eggs?|without eggs?|egg (?:replacer|substitute)|flax eggs?|egg ?plants?|kidney beans?|" +
+    "(?:coconut|almond|soy|soya|oat|cashew|rice|vegan|plant) (?:milk|cream|butter|cheese|yogurt|curd|mayo|mayonnaise)|" +
+    "(?:peanut|almond|cashew|cocoa|nut|apple) butter|butter ?beans?|butternut|cream of tartar|" +
+    "(?:chicken|meat|fish|egg|mutton) (?:masala|curry) powder|meat masala|dairy[- ]free|bombay duck)\\b", "gi");
+  /** "Vegan", "Veg" or "Non-veg"; null when there are no ingredients to go on. */
+  function dietOf(title, items) {
+    if (!items || !items.length) return null;
+    const all = [...items, title || ""].join(" \n ");
+    if (/\bbombay duck\b/i.test(all) || NON_VEG.test(all.replace(NOT_REALLY, " "))) return "Non-veg";
+    return DAIRY.test(items.join(" \n ").replace(NOT_REALLY, " ")) ? "Veg" : "Vegan";
+  }
   const COUNT_UNITS = new Set("cup clove can tin bunch packet piece pinch sprig stick slice handful glass bowl pod cube".split(" "));
   /** "3 cup" -> "3 cups": countable units take a plural above one. */
   function unitFor(unit, q) {
@@ -672,7 +692,7 @@ peanut|shengdana kadlekai groundnut`;
     canonical, isStaple, haveMatches, rank, parseIngredient, startsWithQuantity, hasUnit,
     parseRecipe, minutes, looksLikeIngredient, guessDiet, guessMethod, isCollection, parseCollection, docText, titleCase,
     scaleLine, formatAmount, durations, timeLabel, clock, recipeOfTheDay, occasionEmoji, splitSpoken,
-    alternatives, toMetric, hasImperial, shopItem, mergeShopping, AISLES, aisle, FESTIVALS, upcomingFestival, suitsFestival, festivalWhen,
+    alternatives, toMetric, hasImperial, shopItem, mergeShopping, AISLES, aisle, FESTIVALS, upcomingFestival, suitsFestival, festivalWhen, dietOf,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.RB = Object.assign(root.RB || {}, api);

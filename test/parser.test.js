@@ -157,3 +157,33 @@ test("festivals", () => {
   assert.ok(RB.suitsFestival(diwali, "Anything", "diwali, guests"));
   assert.ok(!RB.suitsFestival(diwali, "Fish curry"));
 });
+
+test("veg, vegan and non-veg", () => {
+  assert.equal(RB.dietOf("Chicken Hyderabadi", ["yogurt", "ginger"]), "Non-veg");
+  assert.equal(RB.dietOf("Cake", ["flour", "egg"]), "Non-veg");
+  assert.equal(RB.dietOf("Sangali Randhai", ["cat fish filet", "coconut"]), "Non-veg");
+  assert.equal(RB.dietOf("Paneer tikka", ["paneer", "curd"]), "Veg");
+  assert.equal(RB.dietOf("Eggless cake", ["flour", "butter"]), "Veg");
+  assert.equal(RB.dietOf("Egg Plant Bhartha", ["egg plant", "coconut"]), "Vegan");
+  assert.equal(RB.dietOf("Rajma Kolmbo", ["red kidney bean"]), "Vegan");
+  assert.equal(RB.dietOf("Curry", ["coconut milk", "potato"]), "Vegan");
+  assert.equal(RB.dietOf("Satay", ["peanut butter"]), "Vegan");
+  assert.equal(RB.dietOf("Soup", []), null);
+});
+
+test("mixed numbers with a space before the fraction", () => {
+  assert.equal(RB.toMetric("1 ¼ cup rice"), "300 ml rice");
+  assert.equal(RB.toMetric("2 ½ lbs mutton"), "1.1 kg mutton");
+});
+
+test("typos and odd input never crash or show Infinity", () => {
+  const odd = ["", "   ", "/", "1/", "1/0 cup rice", "1 1/0 cup rice", "-1 cup", "99999999999999999999 cups flour", "½", "1 ¼", "to taste",
+    "🍅🍅 2 tomatoes", "1.5.5 cups", "3 cups" + " ".repeat(5000) + "x", "2 lbs".repeat(2000), "a".repeat(20000), "1 cup\tmilk"];
+  const started = Date.now();
+  for (const l of odd) {
+    const out = [RB.toMetric(l), RB.scaleLine(l, 2), RB.aisle(l), JSON.stringify(RB.durations(l)), RB.dietOf(l, [l]),
+      JSON.stringify(RB.parseIngredient(l)), JSON.stringify(RB.mergeShopping([l, "1 cup milk"], [l, l]))].join("|");
+    assert.ok(!/Infinity|NaN/.test(out), l.slice(0, 20));
+  }
+  assert.ok(Date.now() - started < 3000);
+});

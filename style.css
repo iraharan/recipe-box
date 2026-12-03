@@ -411,3 +411,9 @@ h2.sect.day .linkbtn { color: var(--gold); font-weight: 600; font-size: .95rem; 
 /* ---- Guide ---- */
 .guide h2.sect .sym { width: 22px; height: 22px; flex: none; }
 .guide .ings li { margin: 4px 0; }
+
+/* Veg / vegan / non-veg mark on a recipe, in the Indian label colours. */
+.tag.diet { display: inline-flex; align-items: center; gap: 5px; }
+.tag.diet .sym { width: 15px; height: 15px; }
+.tag.diet.veg .sym { fill: #3e8e4f; }
+.tag.diet.nonveg .sym { fill: #b0413e; }

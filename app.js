@@ -104,10 +104,14 @@
 
   // ------------------------------------------------------------------ home
 
-  const homeState = { query: "", fav: false, quick: false, meal: null, occasion: null, chapter: null, festival: null };
+  const homeState = { query: "", fav: false, quick: false, diet: null, meal: null, occasion: null, chapter: null, festival: null };
 
   /** Search: every word must match, and local names count ("jeera" finds cumin). */
-  const hayOf = (r) => [r.title, r.author, r.notes, r.cuisine, r.meal, r.diet, r.method,
+  // Worked out once per recipe object (a saved recipe is a new object), not on every keystroke.
+  const hayCache = new WeakMap(), dietCache = new WeakMap();
+  const cached = (map, r, make) => { if (!map.has(r)) map.set(r, make(r)); return map.get(r); };
+  const hayOf = (r) => cached(hayCache, r, hayText);
+  const hayText = (r) => [r.title, r.author, r.notes, r.cuisine, r.meal, r.diet, r.method,
     ...r.ingredients.map((i) => i.raw + " " + i.item), ...r.steps.map((s) => s.text)].join(" ").toLowerCase();
   const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   function matches(r, words) {
@@ -115,6 +119,13 @@
     const s = hayOf(r);
     return words.every((w) => RB.alternatives(w).some((alt) => new RegExp("(^|[^\\p{L}\\p{N}])" + esc(alt), "u").test(s)));
   }
+
+  /** "Vegan", "Veg" or "Non-veg", worked out from the ingredients. */
+  const dietOf = (r) => cached(dietCache, r, (x) => RB.dietOf(x.title, x.ingredients.map((i) => i.item || i.raw)));
+  const dietOk = (r, want) => {
+    const k = dietOf(r);
+    return want === "veg" ? k === "Veg" || k === "Vegan" : want === "vegan" ? k === "Vegan" : k === "Non-veg";
+  };
 
   async function home() {
     const all = (await Store.all()).sort((a, b) => b.updatedAt - a.updatedAt);
@@ -143,13 +154,14 @@
       const shown = saved.filter((r) => {
         if (homeState.fav && !r.favorite) return false;
         if (homeState.quick && !(total(r) && total(r) <= 30)) return false;
+        if (homeState.diet && !dietOk(r, homeState.diet)) return false;
         if (homeState.meal && !tags(r.meal).includes(homeState.meal)) return false;
         if (homeState.occasion && !tags(r.occasion).includes(homeState.occasion)) return false;
         if (homeState.chapter && chapterOf(r) !== homeState.chapter) return false;
         if (fest && !RB.suitsFestival(fest, r.title, r.occasion)) return false;
         return matches(r, words);
       });
-      const browsing = !words.length && !homeState.fav && !homeState.quick && !homeState.meal && !homeState.occasion && !homeState.chapter && !fest;
+      const browsing = !words.length && !homeState.fav && !homeState.quick && !homeState.diet && !homeState.meal && !homeState.occasion && !homeState.chapter && !fest;
       const toCheck = pending.filter((r) => r.status !== STATUS.PROCESSING);
       fill(daily,
         homeState.chapter ? h("button", { class: "chapterpill", onclick: () => { homeState.chapter = null; draw(); } },
@@ -186,6 +198,8 @@
         chip("Favourites", homeState.fav, () => { homeState.fav = !homeState.fav; drawChips(); draw(); }, "favorite"),
         chip("Quick", homeState.quick, () => { homeState.quick = !homeState.quick; drawChips(); draw(); }, "timer"),
         used.has("drink") ? mealChip("drink") : h("span"),
+        [["veg", "Veg", "veg"], ["vegan", "Vegan", "eco"], ["nonveg", "Non-veg", "nonveg"]].map(([k, label, ic]) =>
+          chip(label, homeState.diet === k, () => { homeState.diet = homeState.diet === k ? null : k; drawChips(); draw(); }, ic)),
         mainMeals.map(mealChip), mainMeals.length ? Array.from({ length: (3 - mainMeals.length) % 3 }, () => h("span")) : [],
         moreMeals.map(mealChip),
         moreMeals.length % 3 ? Array.from({ length: 3 - (moreMeals.length % 3) }, () => h("span")) : [],
@@ -440,12 +454,19 @@
 
   // Cooking timers keep running while you move around the app.
   const timers = [];
-  let timerLoop = 0, wakeLock = null;
+  let timerLoop = 0, wakeLock = null, cooking = false;
+  /** Keeps the screen on while cooking or a timer runs; the browser drops the lock when the app is hidden. */
+  async function keepAwake(on) {
+    if (on) { try { if (!wakeLock || wakeLock.released) wakeLock = await navigator.wakeLock?.request("screen"); } catch {} }
+    else { try { await wakeLock?.release?.(); } catch {} wakeLock = null; }
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && (cooking || timers.length)) keepAwake(true); });
   const timerBar = h("div", { class: "timerbar", hidden: true });
   document.body.append(timerBar);
   function beep() {
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      setTimeout(() => ctx.close?.(), 2000);
       [0, 0.45, 0.9].forEach((t) => {
         const o = ctx.createOscillator(), g = ctx.createGain();
         o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
@@ -462,12 +483,12 @@
     fill(timerBar, timers.map((t) => h("div", { class: "timer" },
       h("span", {}, "⏱  " + t.label), h("b", {}, RB.clock(Math.ceil((t.endsAt - now) / 1000))),
       h("button", { class: "linkbtn", onclick: () => { timers.splice(timers.indexOf(t), 1); tickTimers(); } }, "Stop"))));
-    if (!timers.length) { clearInterval(timerLoop); timerLoop = 0; wakeLock?.release?.(); wakeLock = null; }
+    if (!timers.length) { clearInterval(timerLoop); timerLoop = 0; if (!cooking) keepAwake(false); }
   }
   async function startTimer(label, seconds) {
     timers.push({ label, endsAt: Date.now() + seconds * 1000 });
-    if (!timerLoop) timerLoop = setInterval(tickTimers, 250);
-    try { wakeLock = wakeLock || (await navigator.wakeLock?.request("screen")); } catch {}
+    if (!timerLoop) timerLoop = setInterval(tickTimers, 1000);
+    keepAwake(true);
     tickTimers();
   }
 
@@ -540,7 +561,8 @@
     const imperial = r.ingredients.some((i) => RB.hasImperial(i.raw)) || r.steps.some((x) => RB.hasImperial(x.text));
     const fav = h("button", { class: "iconbtn", "aria-label": r.favorite ? "Remove from favourites" : "Add to favourites",
       onclick: async () => { tap(); r.favorite = !r.favorite; await Store.put(r); render(); } }, sym("favorite", r.favorite ? "sym filled" : "sym ink"));
-    const allTags = [...new Set([r.cuisine, r.meal, r.diet, r.method, r.occasion].flatMap(tags))];
+    const kind = dietOf(r);
+    const allTags = [...new Set([r.cuisine, r.meal, r.method, r.occasion].flatMap(tags))];
     const pic = picture(r);
     const photoInput = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
       const f = photoInput.files[0]; if (!f) return;
@@ -564,7 +586,9 @@
           r.prepMinutes && `prep ${r.prepMinutes} min`, r.cookMinutes && `cook ${r.cookMinutes} min`,
           r.servings && `serves ${RB.formatAmount(+r.servings * factor)}`].filter(Boolean).join(" · ")),
         days != null ? h("p", { class: "gold" }, sym("skillet"), "Last cooked " + (days === 0 ? "today" : days === 1 ? "yesterday" : days + " days ago")) : null,
-        allTags.length ? h("div", { class: "tags" }, allTags.map((t) => h("span", { class: "tag" }, RB.titleCase(t)))) : null,
+        kind || allTags.length ? h("div", { class: "tags" },
+          kind ? h("span", { class: "tag diet " + (kind === "Non-veg" ? "nonveg" : "veg") }, sym(kind === "Vegan" ? "eco" : kind === "Veg" ? "veg" : "nonveg"), kind) : null,
+          allTags.map((t) => h("span", { class: "tag" }, RB.titleCase(t)))) : null,
         h("div", { class: "startrow" },
           h("button", { class: "btn startbtn", onclick: () => { tap(); go("#/cookmode/" + r.id); } }, sym("cooking", "sym ink"), "Start cooking"),
           h("button", { class: "chip tile slim", "aria-label": "Add to shopping list", onclick: () => {
@@ -607,7 +631,7 @@
     const save = async (close) => {
       close();
       r.lastCooked = Date.now();
-      const note = ta.value.trim().replace(/\s*\n\s*/g, " ");
+      const note = ta.value.trim().replace(/\s+/g, " "); // one line, no tabs (the date and note are tab-separated)
       if (note) r.journal = [iso(new Date()) + "\t" + note, ...(r.journal || [])];
       await Store.put(r);
       detailState.id = r.id; detailState.askPhoto = !r.cover; // a real photo of the dish makes the collection look its best
@@ -636,7 +660,7 @@
     const pages = 1 + steps.length;
     let page = 0, handsFree = false, rec = null, heard = "", gone = false;
     let speak = localStorage.getItem("readAloud") !== "0";
-    try { wakeLock = wakeLock || (await navigator.wakeLock?.request("screen")); } catch {}
+    cooking = true; keepAwake(true);
     const synth = window.speechSynthesis;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const pageText = () => (page === 0 ? "You will need: " + ings.join(", ") : `Step ${page}. ${steps[page - 1]}`);
@@ -648,12 +672,15 @@
       u.onend = () => listen();
       synth.speak(u);
     }
+    let lastHeard = Date.now();
     function listen() {
-      if (!handsFree || !SR || gone || synth?.speaking) return;
+      if (!handsFree || !SR || gone || synth?.speaking || document.hidden) return;
+      // Save the battery: hands-free switches itself off after 15 minutes with no command.
+      if (Date.now() - lastHeard > 15 * 60e3) { handsFree = false; draw(); toast("Hands-free turned off after 15 quiet minutes"); return; }
       try { rec?.abort(); } catch {}
       rec = new SR();
       rec.lang = navigator.language || "en-IN"; rec.interimResults = false; rec.maxAlternatives = 1;
-      rec.onresult = (e) => command(e.results[0][0].transcript);
+      rec.onresult = (e) => { lastHeard = Date.now(); command(e.results[0][0].transcript); };
       rec.onerror = (e) => {
         if (e.error === "not-allowed" || e.error === "service-not-allowed") { handsFree = false; draw(); toast("Allow the microphone for hands-free"); }
       };
@@ -675,7 +702,13 @@
       } else { draw(); listen(); }
     }
     function goTo(n) { if (n < 0 || n >= pages) return; page = n; tap(); draw(); say(pageText()); }
-    leaveCookMode = () => { gone = true; handsFree = false; try { rec?.abort(); } catch {} synth?.cancel(); leaveCookMode = null; };
+    const onVisible = () => { if (!document.hidden && !gone) listen(); };
+    document.addEventListener("visibilitychange", onVisible);
+    leaveCookMode = () => {
+      gone = true; handsFree = false; try { rec?.abort(); } catch {} synth?.cancel(); leaveCookMode = null;
+      document.removeEventListener("visibilitychange", onVisible);
+      cooking = false; if (!timers.length) keepAwake(false);
+    };
 
     const sub = h("div", { class: "barsub" });
     const speaker = h("button", { class: "iconbtn", "aria-label": "Read aloud", onclick: () => {
@@ -695,7 +728,7 @@
             times.length ? h("div", { class: "timers" }, times.map((d) => h("button", { class: "timerchip big", onclick: () => { tap(); startTimer(`Step ${page} · ${d.label}`, d.seconds); } }, sym("timer"), "Start " + d.label))) : null]),
         h("button", { class: "handsfree" + (handsFree ? " on" : ""), onclick: () => {
           if (!SR) { toast("Voice commands aren't available in this browser"); return; }
-          handsFree = !handsFree;
+          handsFree = !handsFree; lastHeard = Date.now();
           if (handsFree) say("Hands free is on. Say next, back, repeat or start timer."); else { try { rec?.abort(); } catch {} }
           draw();
         } }, sym("mic", "sym"), h("div", {}, h("b", {}, handsFree ? "Hands-free is on" : "Hands-free: tap to turn on"),
@@ -758,7 +791,7 @@
       "Handwriting reads best with a free Gemini key (Settings)."]],
     ["search", "Finding recipes", [
       "Search looks at names, ingredients and steps. Local names work: jeera finds cumin, tendli finds ivy gourd, kothimbir finds coriander leaves.",
-      "The pills show favourites, quick dishes (30 minutes or less), each meal and course, and occasions.",
+      "The pills show favourites, quick dishes (30 minutes or less), Veg, Vegan or Non-veg (eggs count as non-veg), each meal and course, and occasions.",
       "Contents (the book button) lists every chapter: Aayi's books first, then cookbooks, then your own.",
       "Before a festival, a card on the home screen shows the dishes usually made for it."]],
     ["restaurant", "What can I cook?", [
