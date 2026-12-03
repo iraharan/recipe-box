@@ -187,3 +187,13 @@ test("typos and odd input never crash or show Infinity", () => {
   }
   assert.ok(Date.now() - started < 3000);
 });
+
+test("Jain: vegetarian without onion, garlic or root vegetables", () => {
+  assert.equal(RB.isJain("Aloo Gobi", ["cauliflower"]), false);
+  assert.equal(RB.isJain("Dal", ["toor dal", "ghee", "dry ginger"]), true);
+  assert.equal(RB.isJain("Raita", ["curd", "onion"]), false);
+  assert.equal(RB.isJain("Corn", ["sweet corn", "butter"]), true);
+  assert.equal(RB.isJain("Shakarkand", ["sweet potato"]), false);
+  assert.equal(RB.isJain("Chicken", ["chicken"]), false);
+  assert.equal(RB.isJain("Soup", []), false);
+});

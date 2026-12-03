@@ -417,3 +417,9 @@ h2.sect.day .linkbtn { color: var(--gold); font-weight: 600; font-size: .95rem; 
 .tag.diet .sym { width: 15px; height: 15px; }
 .tag.diet.veg .sym { fill: #3e8e4f; }
 .tag.diet.nonveg .sym { fill: #b0413e; }
+
+/* All · Veg · Vegan · Jain · Non-veg: one slim switch under the search box. */
+.dietswitch { display: flex; gap: 2px; margin-top: 10px; padding: 3px; border: 1px solid var(--border); border-radius: 22px; background: var(--surface); }
+.dietswitch button { flex: 1; height: 34px; border: 0; border-radius: 19px; background: transparent; color: var(--muted); font: inherit; font-size: clamp(.78rem, 3.6vw, .95rem); font-weight: 600; white-space: nowrap; padding: 0 2px; cursor: pointer; }
+.dietswitch button:last-child { flex: 1.25; }
+.dietswitch button.on { background: var(--forest); color: var(--on-forest); }

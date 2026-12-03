@@ -104,11 +104,11 @@
 
   // ------------------------------------------------------------------ home
 
-  const homeState = { query: "", fav: false, quick: false, diet: null, meal: null, occasion: null, chapter: null, festival: null };
+  const homeState = { query: "", fav: false, quick: false, meal: null, occasion: null, chapter: null, festival: null };
 
   /** Search: every word must match, and local names count ("jeera" finds cumin). */
   // Worked out once per recipe object (a saved recipe is a new object), not on every keystroke.
-  const hayCache = new WeakMap(), dietCache = new WeakMap();
+  const hayCache = new WeakMap(), dietCache = new WeakMap(), jainCache = new WeakMap();
   const cached = (map, r, make) => { if (!map.has(r)) map.set(r, make(r)); return map.get(r); };
   const hayOf = (r) => cached(hayCache, r, hayText);
   const hayText = (r) => [r.title, r.author, r.notes, r.cuisine, r.meal, r.diet, r.method,
@@ -122,8 +122,20 @@
 
   /** "Vegan", "Veg" or "Non-veg", worked out from the ingredients. */
   const dietOf = (r) => cached(dietCache, r, (x) => RB.dietOf(x.title, x.ingredients.map((i) => i.item || i.raw)));
+  /** Whether a recipe suits the diet switch (All shows everything). */
+  const suitsDiet = (r) => !Settings.diet || dietOk(r, Settings.diet);
+  const DIETS = [["", "All"], ["veg", "Veg"], ["vegan", "Vegan"], ["jain", "Jain"], ["nonveg", "Non-veg"]];
+  /** All · Veg · Vegan · Jain · Non-veg: a slim switch that filters every screen, not one more category pill. */
+  function dietSwitch(onChange) {
+    const el = h("div", { class: "dietswitch", role: "radiogroup", "aria-label": "Diet" });
+    const draw = () => fill(el, DIETS.map(([k, label]) => h("button", { role: "radio", "aria-checked": String(Settings.diet === k),
+      class: Settings.diet === k ? "on" : "", onclick: () => { tap(); Settings.diet = k; draw(); onChange(); } }, label)));
+    draw();
+    return el;
+  }
   const dietOk = (r, want) => {
     const k = dietOf(r);
+    if (want === "jain") return cached(jainCache, r, (x) => RB.isJain(x.title, x.ingredients.map((i) => i.item || i.raw)));
     return want === "veg" ? k === "Veg" || k === "Vegan" : want === "vegan" ? k === "Vegan" : k === "Non-veg";
   };
 
@@ -142,9 +154,9 @@
     const occCount = {};
     for (const r of saved) for (const o of tags(r.occasion)) occCount[o] = (occCount[o] || 0) + 1;
     const occasions = Object.entries(occCount).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([o]) => o);
-    const today = RB.recipeOfTheDay(saved, Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5));
+    const today = RB.recipeOfTheDay(saved.filter(suitsDiet), Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5));
     const upcoming = RB.upcomingFestival(iso(new Date()));
-    const festCount = upcoming ? saved.filter((r) => RB.suitsFestival(upcoming.festival, r.title, r.occasion)).length : 0;
+    const festCount = upcoming ? saved.filter((r) => suitsDiet(r) && RB.suitsFestival(upcoming.festival, r.title, r.occasion)).length : 0;
 
     const list = h("div", { class: "list" });
     const daily = h("div");
@@ -154,14 +166,14 @@
       const shown = saved.filter((r) => {
         if (homeState.fav && !r.favorite) return false;
         if (homeState.quick && !(total(r) && total(r) <= 30)) return false;
-        if (homeState.diet && !dietOk(r, homeState.diet)) return false;
+        if (!suitsDiet(r)) return false;
         if (homeState.meal && !tags(r.meal).includes(homeState.meal)) return false;
         if (homeState.occasion && !tags(r.occasion).includes(homeState.occasion)) return false;
         if (homeState.chapter && chapterOf(r) !== homeState.chapter) return false;
         if (fest && !RB.suitsFestival(fest, r.title, r.occasion)) return false;
         return matches(r, words);
       });
-      const browsing = !words.length && !homeState.fav && !homeState.quick && !homeState.diet && !homeState.meal && !homeState.occasion && !homeState.chapter && !fest;
+      const browsing = !words.length && !homeState.fav && !homeState.quick && !homeState.meal && !homeState.occasion && !homeState.chapter && !fest;
       const toCheck = pending.filter((r) => r.status !== STATUS.PROCESSING);
       fill(daily,
         homeState.chapter ? h("button", { class: "chapterpill", onclick: () => { homeState.chapter = null; draw(); } },
@@ -198,8 +210,6 @@
         chip("Favourites", homeState.fav, () => { homeState.fav = !homeState.fav; drawChips(); draw(); }, "favorite"),
         chip("Quick", homeState.quick, () => { homeState.quick = !homeState.quick; drawChips(); draw(); }, "timer"),
         used.has("drink") ? mealChip("drink") : h("span"),
-        [["veg", "Veg", "veg"], ["vegan", "Vegan", "eco"], ["nonveg", "Non-veg", "nonveg"]].map(([k, label, ic]) =>
-          chip(label, homeState.diet === k, () => { homeState.diet = homeState.diet === k ? null : k; drawChips(); draw(); }, ic)),
         mainMeals.map(mealChip), mainMeals.length ? Array.from({ length: (3 - mainMeals.length) % 3 }, () => h("span")) : [],
         moreMeals.map(mealChip),
         moreMeals.length % 3 ? Array.from({ length: 3 - (moreMeals.length % 3) }, () => h("span")) : [],
@@ -218,7 +228,7 @@
         h("button", { class: "iconbtn round", "aria-label": "Shopping list", onclick: () => go("#/shop") }, sym("shopping_cart", "sym ink"),
           shopCount() ? h("b", { class: "badge" }, shopCount()) : null),
         h("button", { class: "iconbtn round", "aria-label": "Settings", onclick: () => go("#/settings") }, sym("settings", "sym ink"))] }),
-      h("div", { class: "pad" }, search), chips, daily,
+      h("div", { class: "pad" }, search, dietSwitch(() => home())), chips, daily,
       !all.length ? welcome() : null,
       list,
       // Add recipe: a round gold button that is always in reach.
@@ -400,7 +410,7 @@
       const list = h("div", { class: "pickerlist" });
       const drawList = () => {
         const words = q.value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-        const shown = saved.filter((r) => matches(r, words)).sort((a, b) => (b.favorite - a.favorite) || a.title.localeCompare(b.title)).slice(0, 80);
+        const shown = saved.filter((r) => suitsDiet(r) && matches(r, words)).sort((a, b) => (b.favorite - a.favorite) || a.title.localeCompare(b.title)).slice(0, 80);
         fill(list, shown.map((r) => h("button", { class: "opt pick", onclick: () => { close(); save([...new Set([...lines, day + "|" + r.id])]); } },
           h("span", { class: "emo" }, recipeEmoji(r)), h("b", {}, r.title))));
       };
@@ -460,7 +470,12 @@
     if (on) { try { if (!wakeLock || wakeLock.released) wakeLock = await navigator.wakeLock?.request("screen"); } catch {} }
     else { try { await wakeLock?.release?.(); } catch {} wakeLock = null; }
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && (cooking || timers.length)) keepAwake(true); });
+  // Back in the app: ring any timer that finished while it was hidden (an iPhone pauses web apps in the background).
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (timers.length) tickTimers();
+    if (cooking || timers.length) keepAwake(true);
+  });
   const timerBar = h("div", { class: "timerbar", hidden: true });
   document.body.append(timerBar);
   function beep() {
@@ -478,7 +493,11 @@
   }
   function tickTimers() {
     const now = Date.now();
-    for (const t of [...timers]) if (t.endsAt <= now) { timers.splice(timers.indexOf(t), 1); beep(); toast("⏰ " + t.label + " is up"); }
+    for (const t of [...timers]) if (t.endsAt <= now) {
+      timers.splice(timers.indexOf(t), 1); beep();
+      const late = Math.round((now - t.endsAt) / 60e3);
+      toast("⏰ " + t.label + (late >= 1 ? ` finished ${plural(late, "minute")} ago` : " is up"));
+    }
     timerBar.hidden = !timers.length;
     fill(timerBar, timers.map((t) => h("div", { class: "timer" },
       h("span", {}, "⏱  " + t.label), h("b", {}, RB.clock(Math.ceil((t.endsAt - now) / 1000))),
@@ -487,6 +506,11 @@
   }
   async function startTimer(label, seconds) {
     timers.push({ label, endsAt: Date.now() + seconds * 1000 });
+    // Once: an iPhone can't ring for a web app that is closed or locked, so say so.
+    if (/iPhone|iPad/.test(navigator.userAgent) && !localStorage.getItem("timerHint")) {
+      try { localStorage.setItem("timerHint", "1"); } catch {}
+      toast("Keep Recipe Pot open for the timer to ring. The screen stays on until it's done.");
+    }
     if (!timerLoop) timerLoop = setInterval(tickTimers, 1000);
     keepAwake(true);
     tickTimers();
@@ -588,6 +612,7 @@
         days != null ? h("p", { class: "gold" }, sym("skillet"), "Last cooked " + (days === 0 ? "today" : days === 1 ? "yesterday" : days + " days ago")) : null,
         kind || allTags.length ? h("div", { class: "tags" },
           kind ? h("span", { class: "tag diet " + (kind === "Non-veg" ? "nonveg" : "veg") }, sym(kind === "Vegan" ? "eco" : kind === "Veg" ? "veg" : "nonveg"), kind) : null,
+          RB.isJain(r.title, r.ingredients.map((i) => i.item || i.raw)) ? h("span", { class: "tag" }, "Jain") : null,
           allTags.map((t) => h("span", { class: "tag" }, RB.titleCase(t)))) : null,
         h("div", { class: "startrow" },
           h("button", { class: "btn startbtn", onclick: () => { tap(); go("#/cookmode/" + r.id); } }, sym("cooking", "sym ink"), "Start cooking"),
@@ -791,7 +816,8 @@
       "Handwriting reads best with a free Gemini key (Settings)."]],
     ["search", "Finding recipes", [
       "Search looks at names, ingredients and steps. Local names work: jeera finds cumin, tendli finds ivy gourd, kothimbir finds coriander leaves.",
-      "The pills show favourites, quick dishes (30 minutes or less), Veg, Vegan or Non-veg (eggs count as non-veg), each meal and course, and occasions.",
+      "The switch under the search box — All, Veg, Vegan, Jain (no onion, garlic or root vegetables) or Non-veg (eggs count as non-veg) — applies everywhere and is remembered.",
+      "The pills show favourites, quick dishes (30 minutes or less), each meal and course, and occasions.",
       "Contents (the book button) lists every chapter: Aayi's books first, then cookbooks, then your own.",
       "Before a festival, a card on the home screen shows the dishes usually made for it."]],
     ["restaurant", "What can I cook?", [
@@ -1003,7 +1029,7 @@
         Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([c]) => h("button", { class: "chip", onclick: () => add(c) }, "+ " + c)));
       fill(filters, [[0, "Have everything"], [1, "Missing ≤ 1"], [2, "Missing ≤ 2"], [null, "Any"]].map(([v, label]) =>
         h("button", { class: "chip" + (cookState.maxMissing === v ? " on" : ""), onclick: () => { cookState.maxMissing = v; draw(); } }, label)));
-      const ranked = RB.rank(items, have, cookState.maxMissing);
+      const ranked = RB.rank(items, have, cookState.maxMissing).filter((m) => byId.has(m.recipeId) && suitsDiet(byId.get(m.recipeId)));
       fill(results, 
         !have.length ? h("p", { class: "muted pad" }, "Add what's in your kitchen. Salt, oil, sugar, pepper and water are assumed.")
           : !ranked.length ? h("p", { class: "muted pad" }, "No recipes match yet. Try allowing more missing ingredients.") : null,
@@ -1020,7 +1046,7 @@
     fill(main, 
       topbar("What can I cook?", { back: true, actions: [h("button", { class: "linkbtn", onclick: () => setHave([]) }, "Clear")] }),
       h("div", { class: "pad addline" }, input, h("button", { class: "btn", onclick: () => { add(input.value); input.value = ""; } }, "Add")),
-      chipsEl, sugg, filters, results);
+      h("div", { class: "pad" }, dietSwitch(() => draw())), chipsEl, sugg, filters, results);
   }
 
   // ------------------------------------------------------------------ text

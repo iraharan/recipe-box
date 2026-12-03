@@ -617,6 +617,17 @@ peanut|shengdana kadlekai groundnut`;
     if (/\bbombay duck\b/i.test(all) || NON_VEG.test(all.replace(NOT_REALLY, " "))) return "Non-veg";
     return DAIRY.test(items.join(" \n ").replace(NOT_REALLY, " ")) ? "Veg" : "Vegan";
   }
+  // Things Jains avoid besides meat and eggs: onion, garlic, root vegetables, mushrooms and honey.
+  const NOT_JAIN = new RegExp("\\b(?:" + dietWords(`onion pyaz kanda garlic lasun lehsun lahsun ginger adrak potato aloo alu batata carrot gajar beetroot beet radish mooli mula
+    turnip shallot leek scallion yam suran jimikand colocasia arbi taro sweet tapioca cassava mushroom honey`) + ")(?:s|es)?\\b", "i");
+  const JAIN_OK = /\b(?:dry ginger|ginger powder|sonth|saunth|onion seeds?|kalonji|nigella|sweet corn|sweetcorn|sweet lime|sweet dish|sweetened)\b/gi;
+  /** Vegetarian and free of onion, garlic, root vegetables, mushrooms and honey. False without ingredients. */
+  function isJain(title, items) {
+    const kind = dietOf(title, items);
+    if (!kind || kind === "Non-veg") return false;
+    const text = [...items, title || ""].join(" \n ").replace(JAIN_OK, " ").replace(/\bsweet\b(?!\s+potato)/gi, " ");
+    return !NOT_JAIN.test(text);
+  }
   const COUNT_UNITS = new Set("cup clove can tin bunch packet piece pinch sprig stick slice handful glass bowl pod cube".split(" "));
   /** "3 cup" -> "3 cups": countable units take a plural above one. */
   function unitFor(unit, q) {
@@ -661,13 +672,13 @@ peanut|shengdana kadlekai groundnut`;
   // ------------------------------------------------------------------ festivals (same list as Festivals.kt)
   const FESTIVALS = [
     ["Christmas", "🎄", "christmas", ["12-25"], "cake,kuswar,kulkul,kalkal,rose cookie,neureos,nevri,marzipan,plum,doce,bebinca"],
-    ["Sankranti", "🌾", "sankranti", ["2027-01-15", "2028-01-15"], "til,ellu,pongal,sesame,chikki,gajak"],
-    ["Holi", "🎨", "holi", ["2027-03-22", "2028-03-11"], "gujiya,thandai,puran poli,malpua,dahi vada"],
-    ["Eid", "🌙", "eid", ["2027-03-10", "2027-05-17", "2028-02-27", "2028-05-05"], "biryani,sheer khurma,seviyan,sevai,kebab,haleem,phirni"],
-    ["Gudi Padwa & Ugadi", "🌼", "gudi padwa", ["2027-04-07", "2028-03-27"], "puran poli,shrikhand,holige,obbattu,bevu bella,kheer"],
-    ["Ganesh Chaturthi", "🌺", "ganesh", ["2027-09-04", "2028-08-23"], "modak,panchakajjaya,patoli,kheer,usli,sundal,karanji,ladoo"],
-    ["Navratri & Dussehra", "🙏", "navratri", ["2027-10-09", "2028-09-27"], "kheer,sabudana,payasam,halwa,sheera,puri"],
-    ["Diwali", "🪔", "diwali", ["2027-10-29", "2028-10-17"], "ladoo,laddu,chakli,karanji,shankarpali,chivda,barfi,burfi,halwa,kheer,poha,fov,anarsa,shev,mysore pak"],
+    ["Sankranti", "🌾", "sankranti", ["2027-01-15", "2028-01-15", "2029-01-14", "2030-01-14"], "til,ellu,pongal,sesame,chikki,gajak"],
+    ["Holi", "🎨", "holi", ["2027-03-22", "2028-03-11", "2029-03-01", "2030-03-20"], "gujiya,thandai,puran poli,malpua,dahi vada"],
+    ["Eid", "🌙", "eid", ["2027-03-10", "2027-05-17", "2028-02-27", "2028-05-05", "2029-02-15", "2029-04-24", "2030-02-05", "2030-04-14"], "biryani,sheer khurma,seviyan,sevai,kebab,haleem,phirni"],
+    ["Gudi Padwa & Ugadi", "🌼", "gudi padwa", ["2027-04-07", "2028-03-27", "2029-03-16", "2030-04-03"], "puran poli,shrikhand,holige,obbattu,bevu bella,kheer"],
+    ["Ganesh Chaturthi", "🌺", "ganesh", ["2027-09-04", "2028-08-23", "2029-09-11", "2030-09-01"], "modak,panchakajjaya,patoli,kheer,usli,sundal,karanji,ladoo"],
+    ["Navratri & Dussehra", "🙏", "navratri", ["2027-10-09", "2028-09-27", "2029-10-16", "2030-10-06"], "kheer,sabudana,payasam,halwa,sheera,puri"],
+    ["Diwali", "🪔", "diwali", ["2027-10-29", "2028-10-17", "2029-11-05", "2030-10-26"], "ladoo,laddu,chakli,karanji,shankarpali,chivda,barfi,burfi,halwa,kheer,poha,fov,anarsa,shev,mysore pak"],
   ].map(([name, emoji, tag, dates, dishes]) => ({ name, emoji, tag, dates, dishes: dishes.split(",") }));
   const dayNo = (iso) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5);
   /** The next festival within `days` days of `today` ("YYYY-MM-DD"): {festival, days} or null. */
@@ -692,7 +703,7 @@ peanut|shengdana kadlekai groundnut`;
     canonical, isStaple, haveMatches, rank, parseIngredient, startsWithQuantity, hasUnit,
     parseRecipe, minutes, looksLikeIngredient, guessDiet, guessMethod, isCollection, parseCollection, docText, titleCase,
     scaleLine, formatAmount, durations, timeLabel, clock, recipeOfTheDay, occasionEmoji, splitSpoken,
-    alternatives, toMetric, hasImperial, shopItem, mergeShopping, AISLES, aisle, FESTIVALS, upcomingFestival, suitsFestival, festivalWhen, dietOf,
+    alternatives, toMetric, hasImperial, shopItem, mergeShopping, AISLES, aisle, FESTIVALS, upcomingFestival, suitsFestival, festivalWhen, dietOf, isJain,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.RB = Object.assign(root.RB || {}, api);

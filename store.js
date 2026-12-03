@@ -109,6 +109,9 @@
     /** Week plan: ["YYYY-MM-DD|recipeId"]. */
     get plan() { try { return JSON.parse(localStorage.getItem("plan")) || []; } catch { return []; } },
     set plan(v) { localStorage.setItem("plan", JSON.stringify(v)); },
+    /** The diet switch: "veg", "vegan", "jain", "nonveg", or "" for all. Applies on every screen. */
+    get diet() { return localStorage.getItem("diet") || ""; },
+    set diet(v) { try { localStorage.setItem("diet", v || ""); } catch {} },
     get tourSeen() { return localStorage.getItem("tourSeen") === "1"; },
     set tourSeen(v) { localStorage.setItem("tourSeen", v ? "1" : "0"); },
   };
