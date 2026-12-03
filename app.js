@@ -529,7 +529,7 @@
     let list = Settings.shopping;
     const body = h("div");
     const save = (v) => { list = v; Settings.shopping = v; draw(); };
-    const input = h("input", { type: "text", class: "search", placeholder: "Add an item, e.g. 1 kg onions", enterkeyhint: "done",
+    const input = h("input", { type: "text", class: "search", placeholder: "Add an item", enterkeyhint: "done",
       onkeydown: (e) => { if (e.key === "Enter") add(); } });
     function add() {
       const fresh = input.value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
@@ -546,7 +546,7 @@
             await navigator.clipboard?.writeText(text); toast("Copied to clipboard");
           } }, sym("ios_share"), h("span", {}, "Share list")),
           h("button", { class: "chip tile", disabled: !bought.length, onclick: () => save(toBuy) }, sym("check_circle"), h("span", {}, "Clear ticked"))),
-        !list.length ? h("p", { class: "muted pad" }, "Your list is empty. On a recipe, tap 🛒 Shopping list to add what you don't have.") : null,
+        !list.length ? h("p", { class: "muted pad" }, "Your list is empty. Tap the microphone and say what you need, or tap Shopping list on a recipe.") : null,
         h("ul", { class: "shoplist" }, [...toBuy, ...bought].map((x) => h("li", { class: x.done ? "done" : "" },
           h("label", {}, h("input", { type: "checkbox", checked: x.done, onchange: (e) => { tap(); x.done = e.target.checked; save(list); } }), h("span", {}, x.text)),
           h("button", { class: "iconbtn", "aria-label": "Remove " + x.text, onclick: () => save(list.filter((y) => y !== x)) }, icon("x"))))));
