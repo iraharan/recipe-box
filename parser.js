@@ -461,6 +461,13 @@
     const idx = Number((BigInt(epochDay) * 2654435761n >> 7n) % BigInt(pool.length));
     return pool[idx];
   }
+  /** Turns a spoken list ("add onions, two tomatoes and milk") into separate shopping items. */
+  function splitSpoken(text) {
+    return String(text).split(/\s*(?:,|;|\n|\band\b|\balso\b|\bthen\b|\bplus\b)\s*/i)
+      .map((s) => s.trim().replace(/^(?:please\s+)?(?:add|buy|get|some)\s+/i, "").trim().replace(/\.+$/, ""))
+      .filter(Boolean).map((s) => s.charAt(0).toUpperCase() + s.slice(1));
+  }
+
   function occasionEmoji(o) {
     o = o.toLowerCase();
     if (/diwali|deepavali/.test(o)) return "🪔";
@@ -479,7 +486,7 @@
   const api = {
     canonical, isStaple, haveMatches, rank, parseIngredient, startsWithQuantity, hasUnit,
     parseRecipe, minutes, looksLikeIngredient, guessDiet, guessMethod, isCollection, parseCollection, docText, titleCase,
-    scaleLine, formatAmount, durations, timeLabel, clock, recipeOfTheDay, occasionEmoji,
+    scaleLine, formatAmount, durations, timeLabel, clock, recipeOfTheDay, occasionEmoji, splitSpoken,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.RB = Object.assign(root.RB || {}, api);

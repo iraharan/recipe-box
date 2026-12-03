@@ -82,6 +82,12 @@ test("scaling amounts", () => {
   assert.equal(RB.formatAmount(4 / 3), "1⅓");
 });
 
+test("spoken shopping list", () => {
+  assert.deepEqual(RB.splitSpoken("add onions, two tomatoes and milk."), ["Onions", "Two tomatoes", "Milk"]);
+  assert.deepEqual(RB.splitSpoken("buy 1 kg rice"), ["1 kg rice"]);
+  assert.deepEqual(RB.splitSpoken("  "), []);
+});
+
 test("cooking times", () => {
   assert.deepEqual(RB.durations("Simmer for 10 minutes, stirring.").map((d) => d.seconds), [600]);
   assert.deepEqual(RB.durations("Fry 5-7 mins until golden").map((d) => d.seconds), [300]);
