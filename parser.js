@@ -416,6 +416,7 @@ peanut|shengdana kadlekai groundnut`;
         illegible: [], ingredients, steps,
         journal: Array.isArray(r.journal) ? r.journal.filter((x) => typeof x === "string" && x.includes("\t")) : [],
         favorite: !!r.favorite,
+        cover: typeof r.cover === "string" && r.cover.startsWith("data:image/") ? r.cover : null,
       };
     });
   }

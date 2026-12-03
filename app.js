@@ -590,7 +590,7 @@
     const pic = picture(r);
     const photoInput = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
       const f = photoInput.files[0]; if (!f) return;
-      r.cover = await RB.toJpeg(f); await Store.put(r); detailState.askPhoto = false; toast("Photo set"); render();
+      r.cover = await RB.toJpeg(f); r.coverStamp = Date.now(); await Store.put(r); detailState.askPhoto = false; toast("Photo set"); render();
     } });
     const days = r.lastCooked ? Math.floor((Date.now() - r.lastCooked) / 864e5) : null;
     const tile = (iconName, label, onclick) => h("button", { class: "chip tile", onclick }, sym(iconName), h("span", {}, label));
@@ -648,7 +648,7 @@
         r.notes ? [section2("Notes"), h("p", { class: "notes" }, r.notes)] : null,
         // The original pages, kept like a keepsake.
         r.photos?.length ? [section2(isFamily(r) ? "Aayi's original page" : "Original page"), photoStrip(r.photos, "small")] : null,
-        r.cover ? h("button", { class: "linkbtn", onclick: async () => { delete r.cover; await Store.put(r); render(); } }, "Remove my photo") : null));
+        r.cover ? h("button", { class: "linkbtn", onclick: async () => { delete r.cover; delete r.coverStamp; await Store.put(r); render(); } }, "Remove my photo") : null));
   }
   /** "How did it go?" after cooking: marks it cooked, keeps a dated note, then offers a photo. */
   function cookedNote(r, after) {
@@ -1112,9 +1112,10 @@
             try { const n = await Collection.loadUpdates(true); toast(n ? `Added ${plural(n, "recipe")} from Android` : "You have everything from Android ✓"); }
             catch (e) { toast("Couldn't check: " + e.message); }
           } }, "Check for new recipes") : null)),
+      sharingSection(),
       h("section", { class: "pad" },
         h("h2", {}, "Your collection"),
-        h("p", {}, "Save every recipe as one file: a backup (to Files, iCloud Drive or Google Drive), or to load on the Android app or another phone with Import. Photos are not included."),
+        h("p", {}, "Save every recipe as one file: a backup (to Files, iCloud Drive or Google Drive), or to load on the Android app or another phone with Import. Your dish photos are included (as smaller copies)."),
         h("div", { class: "row-btns" },
           h("button", { class: "btn", onclick: async () => {
             const data = await Collection.export();
@@ -1126,6 +1127,55 @@
         h("p", { class: "muted small" }, persisted ? "This phone keeps the recipes permanently ✓"
           : "Tip: add Recipe Pot to your Home Screen (Share → Add to Home Screen) so iPhone keeps your recipes permanently.")));
   }
+
+  /** Settings → Family sharing: this iPhone's GitHub token (to send), Share now, and how it went. */
+  function sharingSection() {
+    const S = RB.Sharing;
+    const token = h("input", { type: "password", value: S.token, placeholder: "GitHub token (only needed to send)", autocomplete: "off" });
+    const repo = h("input", { type: "text", value: S.repository, placeholder: "Repository (owner/name)", autocomplete: "off", autocapitalize: "off" });
+    const status = h("p", { class: "small" });
+    const showStatus = () => {
+      const err = S.lastError;
+      status.className = "small" + (err ? " error" : "");
+      status.textContent = !S.ready ? "First load the family recipes with the passphrase (above)."
+        : err ? "Last sharing didn't work: " + err
+        : S.sharedAt ? "Last shared " + new Date(S.sharedAt).toLocaleString() + (S.canSend ? "" : " · receiving only (no token)") : "";
+    };
+    showStatus();
+    const store = () => { S.token = token.value; S.repository = repo.value; };
+    return h("section", { class: "pad" },
+      h("h2", {}, "Family sharing"),
+      h("p", {}, "Share with every family phone, Android and iPhone: your own recipes, cooking notes, favourites, dish photos, the shopping list and the week plan. Everything is locked with the family passphrase. Deleting a recipe only removes it from this phone."),
+      h("p", { class: "small" }, "To send as well as receive, this iPhone needs its own GitHub token (without one it only receives). On GitHub open Settings → Developer settings → Fine-grained tokens → Generate new token. Choose Only select repositories → recipe-box, and set Contents to Read and write. Paste it below. It stays only on this iPhone."),
+      h("a", { class: "btn ghost", href: "https://github.com/settings/personal-access-tokens/new", target: "_blank", rel: "noopener" }, "Open GitHub tokens"),
+      token, repo,
+      h("div", { class: "row-btns" },
+        h("button", { class: "btn", onclick: async (e) => {
+          store();
+          if (!S.ready) { showStatus(); return; }
+          e.target.disabled = true; status.className = "small"; status.textContent = "Sharing… (the first time takes a few seconds)";
+          try { const r = await S.share(); status.textContent = r.message + " ✓"; }
+          catch (err) { status.className = "small error"; status.textContent = "Didn't work: " + err.message; }
+          finally { e.target.disabled = false; }
+        } }, "Share now"),
+        h("button", { class: "btn ghost", onclick: () => { token.value = ""; store(); showStatus(); toast("Token removed from this iPhone"); } }, "Forget token")),
+      status);
+  }
+
+  /** Shares quietly; when the family's changes arrive, the screen showing them is redrawn. */
+  let lastAutoShare = 0;
+  function autoShare(quick) {
+    if (!RB.Sharing.ready) return;
+    if (!quick) lastAutoShare = Date.now();
+    RB.Sharing.share(quick).then(afterShare, () => {});
+  }
+  function afterShare(r) {
+    if (!r?.changed) return;
+    if (r.created) toast(`🌿 ${plural(r.created, "new recipe")} from the family`);
+    const route = (location.hash.match(/^#\/([a-z]*)/) || [])[1] || "";
+    if (route === "" || route === "shop" || route === "plan") render();
+  }
+  RB.localChanged = () => RB.Sharing.soon(afterShare);
 
   // ------------------------------------------------------------------ router
 
@@ -1153,6 +1203,7 @@
   window.addEventListener("hashchange", render);
   // Live updates while recipes are being read: refresh the home list, and the review screen when reading ends.
   Store.onChange(async () => {
+    RB.localChanged();
     const route = (location.hash.match(/^#\/([a-z]*)/) || [])[1] || "";
     if (route === "") home();
     if (route === "edit" || route === "check") {
@@ -1169,7 +1220,13 @@
     setTimeout(() => document.getElementById("splash")?.classList.add("gone"), 500);
     if (!Settings.tourSeen) setTimeout(showTour, 700);
     // Recipes sent from the Android app (family-updates.enc.json), if this phone has the family passphrase.
-    Collection.loadUpdates().then((n) => { if (n) { toast(`🌿 ${plural(n, "new recipe")} from Android`); if (!location.hash || location.hash === "#/") home(); } }).catch(() => {});
+    Collection.loadUpdates().then((n) => { if (n) { toast(`🌿 ${plural(n, "new recipe")} from Android`); if (!location.hash || location.hash === "#/") home(); } }).catch(() => {})
+      .finally(() => autoShare(false)); // then the family's shared notes, list, plan, photos and recipes
+  });
+  // Coming back to the app takes in the family's changes (at most every 15 minutes); leaving shares this phone's.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Date.now() - lastAutoShare > 15 * 60000) autoShare(false);
+    if (document.visibilityState === "hidden" && RB.Sharing.canSend) autoShare(true);
   });
   Store.tidyTitles?.().catch(() => {}); // older recipes get the same Title Case; the list refreshes itself
 })();

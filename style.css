@@ -423,3 +423,6 @@ h2.sect.day .linkbtn { color: var(--gold); font-weight: 600; font-size: .95rem; 
 .dietswitch button { flex: 1; height: 34px; border: 0; border-radius: 19px; background: transparent; color: var(--muted); font: inherit; font-size: clamp(.78rem, 3.6vw, .95rem); font-weight: 600; white-space: nowrap; padding: 0 2px; cursor: pointer; }
 .dietswitch button:last-child { flex: 1.25; }
 .dietswitch button.on { background: var(--forest); color: var(--on-forest); }
+
+/* A problem worth noticing (e.g. sharing failed) */
+p.error { color: var(--err); }

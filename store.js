@@ -102,13 +102,13 @@
     set pantry(v) { localStorage.setItem("pantry", JSON.stringify(v)); },
     /** Shopping list: [{ text, done }]. */
     get shopping() { try { return JSON.parse(localStorage.getItem("shopping")) || []; } catch { return []; } },
-    set shopping(v) { localStorage.setItem("shopping", JSON.stringify(v)); },
+    set shopping(v) { localStorage.setItem("shopping", JSON.stringify(v)); RB.localChanged?.(); },
     /** Show cups, pounds and °F in metric. */
     get metric() { return localStorage.getItem("metric") === "1"; },
     set metric(v) { localStorage.setItem("metric", v ? "1" : "0"); },
     /** Week plan: ["YYYY-MM-DD|recipeId"]. */
     get plan() { try { return JSON.parse(localStorage.getItem("plan")) || []; } catch { return []; } },
-    set plan(v) { localStorage.setItem("plan", JSON.stringify(v)); },
+    set plan(v) { localStorage.setItem("plan", JSON.stringify(v)); RB.localChanged?.(); },
     /** The diet switch: "veg", "vegan", "jain", "nonveg", or "" for all. Applies on every screen. */
     get diet() { return localStorage.getItem("diet") || ""; },
     set diet(v) { try { localStorage.setItem("diet", v || ""); } catch {} },
@@ -466,12 +466,15 @@ Rules:
         // Cooking notes from the other phone are merged in (newest first, no repeats).
         const notes = [...new Set([...(d.journal || []), ...(old.journal || [])])].sort().reverse();
         if (notes.length !== (old.journal || []).length) { old.journal = notes; changed = true; }
+        // And the dish photo, if this phone has none.
+        if (!old.cover && d.cover) { const b = await photoBlob(d.cover); if (b) { old.cover = b; old.coverStamp = Date.now(); changed = true; } }
         if (changed) fix.push(old);
         continue;
       }
       const r = applyDraft(newRecipe({}), d, STATUS.SAVED, null);
       if (d.journal?.length) r.journal = d.journal;
       if (d.favorite) r.favorite = true;
+      if (d.cover) { const b = await photoBlob(d.cover); if (b) { r.cover = b; r.coverStamp = Date.now(); } }
       existing.set(d.title.toLowerCase(), r);
       add.push(r);
     }
@@ -479,10 +482,15 @@ Rules:
     return { added: add.length, skipped: drafts.length - add.length };
   }
 
+  const photoBlob = async (dataUrl) => { try { return await (await fetch(dataUrl)).blob(); } catch { return null; } };
+
   const Collection = {
     async importFile(file) { return importDrafts(RB.parseCollection(JSON.parse(await file.text()))); },
     async export() {
       const all = (await Store.all()).filter((r) => r.status === STATUS.SAVED);
+      // Dish photos go in as small copies (about 640 px), so the file stays easy to share.
+      const covers = new Map();
+      for (const r of all) if (r.cover && RB.Sharing?.picture) covers.set(r, await RB.Sharing.picture(r.cover));
       const list = (s) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : []);
       return {
         format: "recipebox-collection", version: 1, exported: new Date().toISOString(),
@@ -492,6 +500,7 @@ Rules:
           meal: list(r.meal), cuisine: list(r.cuisine), diet: list(r.diet), method: list(r.method), occasion: list(r.occasion),
           notes: r.notes || null, ingredients: r.ingredients.map((i) => i.raw), steps: r.steps.map((s) => s.text),
           ...(r.journal?.length ? { journal: r.journal } : {}), ...(r.favorite ? { favorite: true } : {}),
+          ...(covers.get(r) ? { cover: covers.get(r) } : {}),
         })),
       };
     },
