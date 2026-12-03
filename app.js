@@ -406,7 +406,7 @@
         allTags.length ? h("div", { class: "tags" }, allTags.map((t) => h("span", { class: "tag" }, RB.titleCase(t)))) : null,
         h("div", { class: "actiongrid" },
           tile("🍳", "I cooked this", async () => { r.lastCooked = Date.now(); await Store.put(r); toast("Enjoy! Marked as cooked today."); render(); }),
-          tile("🛒", "To shopping list", () => {
+          tile("🛒", "Shopping list", () => {
             const have = Settings.pantry;
             const lines = r.ingredients.filter((i) => !RB.isStaple(i.item) && !have.some((x) => RB.haveMatches(x, i.item))).map((i) => RB.scaleLine(i.raw, factor));
             const n = addToShopping(lines); toast(`🛒 Added ${n} item${n === 1 ? "" : "s"}`);
@@ -450,7 +450,7 @@
             await navigator.clipboard?.writeText(text); toast("Copied to clipboard");
           } }, h("span", { class: "emo" }, "📤"), h("span", {}, "Share list")),
           h("button", { class: "chip tile", disabled: !bought.length, onclick: () => save(toBuy) }, h("span", { class: "emo" }, "🧹"), h("span", {}, "Clear ticked"))),
-        !list.length ? h("p", { class: "muted pad" }, "Your list is empty. On a recipe, tap 🛒 To shopping list to add what you don't have.") : null,
+        !list.length ? h("p", { class: "muted pad" }, "Your list is empty. On a recipe, tap 🛒 Shopping list to add what you don't have.") : null,
         h("ul", { class: "shoplist" }, [...toBuy, ...bought].map((x) => h("li", { class: x.done ? "done" : "" },
           h("label", {}, h("input", { type: "checkbox", checked: x.done, onchange: (e) => { x.done = e.target.checked; save(list); } }), h("span", {}, x.text)),
           h("button", { class: "iconbtn", "aria-label": "Remove " + x.text, onclick: () => save(list.filter((y) => y !== x)) }, icon("x"))))));
