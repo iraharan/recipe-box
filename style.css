@@ -1,4 +1,4 @@
-/* Recipe Box — pale sage & forest green, set in Kalidoscope */
+/* Recipe Pot — pale sage & forest green, set in Kalidoscope */
 @font-face { font-family: "Kalidoscope"; src: url("fonts/kalidoscope-regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Kalidoscope"; src: url("fonts/kalidoscope-medium.woff2") format("woff2"); font-weight: 500 600; font-display: swap; }
 @font-face { font-family: "Kalidoscope"; src: url("fonts/kalidoscope-bold.woff2") format("woff2"); font-weight: 700 800; font-display: swap; }
@@ -227,7 +227,7 @@ h2.sect b { color: var(--gold); font-size: .95rem; font-weight: 600; }
 .iconbtn .emo { font-size: 1.3rem; line-height: 1; }
 .badge { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--gold);
   color: #fff; font-size: .7rem; font-weight: 700; display: grid; place-items: center; }
-.daycard { display: flex; align-items: center; gap: 14px; width: calc(100% - 32px); margin: 4px 16px 6px; padding: 12px; text-align: left;
+.daycard { display: flex; align-items: center; gap: 14px; width: calc(100% - 32px); margin: 16px 16px 6px; padding: 12px; text-align: left;
   border-radius: 20px; border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); cursor: pointer; color: var(--text);
   background: linear-gradient(135deg, var(--surface), color-mix(in srgb, var(--gold) 10%, var(--surface))); font: inherit; }
 .daycard .thumb { width: 72px; height: 72px; border-radius: 16px; }

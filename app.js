@@ -1,4 +1,4 @@
-/* Recipe Box — screens. Hash routes: #/ · #/r/ID · #/edit/ID · #/cook · #/text · #/settings */
+/* Recipe Pot — screens. Hash routes: #/ · #/r/ID · #/edit/ID · #/cook · #/text · #/settings */
 (function () {
   "use strict";
   const { Store, Settings, Gemini, Reader, Collection, STATUS } = RB;
@@ -45,7 +45,7 @@
   }
 
   // Cooking emoji: one per meal filter, and a stand-in picture for recipes without a photo.
-  const MEAL_EMOJI = { breakfast: "🍳", lunch: "🍱", dinner: "🍛", snack: "🥟", side: "🥣", dessert: "🍮", drink: "🍹" };
+  const MEAL_EMOJI = { breakfast: "🍳", lunch: "🍱", dinner: "🍛", snack: "🥟", side: "🥣", dessert: "🍮", drink: "🍹", soup: "🍲", appetizer: "🥗", starter: "🍢", salad: "🥗" };
   const mealEmoji = (m) => MEAL_EMOJI[m] || "🍴";
   const TITLE_EMOJI = [
     [/dosa|uttapam|pancake|polo|panpolo|appam|chilla/, "🥞"], [/rice|biryani|pulao|pilaf|khichdi/, "🍚"],
@@ -88,8 +88,10 @@
     // Filter grid rows: Favourites · Quick · Drink, then Breakfast · Lunch · Dinner together, then Snack · Side · Dessert.
     const used = new Set(saved.flatMap((r) => tags(r.meal)));
     const mainMeals = ["breakfast", "lunch", "dinner"].filter((m) => used.has(m));
-    const known = ["breakfast", "lunch", "dinner", "snack", "side", "dessert", "drink"];
-    const moreMeals = [...["snack", "side", "dessert"].filter((m) => used.has(m)), ...[...used].filter((m) => !known.includes(m)).sort()];
+    // Courses in the order you eat them: starters, soup, sides and snacks, then dessert.
+    const courses = ["starter", "appetizer", "soup", "salad", "side", "snack", "dessert"];
+    const known = ["breakfast", "lunch", "dinner", "drink", ...courses];
+    const moreMeals = [...courses.filter((m) => used.has(m)), ...[...used].filter((m) => !known.includes(m)).sort()];
     const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
     const occCount = {};
     for (const r of saved) for (const o of tags(r.occasion)) occCount[o] = (occCount[o] || 0) + 1;
@@ -141,15 +143,15 @@
     }
     drawChips(); draw();
 
-    const search = h("input", { type: "search", class: "search", placeholder: "Search recipes or ingredients", value: homeState.query,
+    const search = h("input", { type: "search", class: "search", placeholder: "Search name or ingredient", value: homeState.query,
       oninput: (e) => { homeState.query = e.target.value; draw(); } });
 
     fill(main, 
-      topbar("Recipe Box", { sub: saved.length ? `🌿  ${saved.length} recipe${saved.length === 1 ? "" : "s"}` : null, actions: [
+      topbar("Recipe Pot", { sub: saved.length ? `🌿  ${saved.length} recipe${saved.length === 1 ? "" : "s"}` : null, actions: [
         h("button", { class: "iconbtn", "aria-label": "Shopping list", onclick: () => go("#/shop") }, h("span", { class: "emo" }, "🛒"),
           shopCount() ? h("b", { class: "badge" }, shopCount()) : null),
         h("button", { class: "iconbtn", "aria-label": "Settings", onclick: () => go("#/settings") }, icon("gear"))] }),
-      h("div", { class: "pad" }, search), daily, chips,
+      h("div", { class: "pad" }, search), chips, daily,
       !all.length ? welcome() : null,
       list,
     );
@@ -207,7 +209,7 @@
     const sheet = h("div", { class: "sheetbg", onclick: (e) => e.target === sheet && close() },
       h("div", { class: "sheet" },
         opt("Take or choose photos", "Recipe cards, notebook pages, cookbook pages", addPhotos),
-        opt("Import a file", "PDF, Word (.docx / .doc), text, or a Recipe Box collection (.json)", importFile),
+        opt("Import a file", "PDF, Word (.docx / .doc), text, or a Recipe Pot collection (.json)", importFile),
         opt("Paste, type or dictate", "Text copied with Live Text, or read it aloud with the keyboard mic", () => go("#/text")),
         opt("Load family recipes", "The shared family collection (needs the passphrase)", familyDialog),
         h("button", { class: "btn ghost", onclick: close }, "Cancel")));
@@ -370,7 +372,7 @@
     section("Method");
     x.fillStyle = "#1c2620"; x.font = font(400, 36); for (const l of steps) { x.fillText(l, PAD, y); y += 46; }
     x.fillStyle = "#edebe3"; x.fillRect(0, H - 96, W, 96);
-    x.fillStyle = "#5f6f63"; x.font = font(400, 34); x.textAlign = "center"; x.fillText("🌿  Shared from Recipe Box", W / 2, H - 64);
+    x.fillStyle = "#5f6f63"; x.font = font(400, 34); x.textAlign = "center"; x.fillText("🌿  Shared from Recipe Pot", W / 2, H - 64);
     const blob = await new Promise((res) => c.toBlob(res, "image/png"));
     const file = new File([blob], (r.title || "recipe").replace(/[^\w ]+/g, "") + ".png", { type: "image/png" });
     if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: r.title }); return; } catch (e) { if (e.name === "AbortError") return; } }
@@ -635,13 +637,13 @@
         h("div", { class: "row-btns" },
           h("button", { class: "btn", onclick: async () => {
             const data = await Collection.export();
-            const file = new File([JSON.stringify(data)], `recipe-box-backup-${new Date().toISOString().slice(0, 10)}.json`, { type: "application/json" });
-            if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: "Recipe Box backup" }); return; } catch (e) { if (e.name === "AbortError") return; } }
+            const file = new File([JSON.stringify(data)], `recipe-pot-backup-${new Date().toISOString().slice(0, 10)}.json`, { type: "application/json" });
+            if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: "Recipe Pot backup" }); return; } catch (e) { if (e.name === "AbortError") return; } }
             const a = h("a", { href: URL.createObjectURL(file), download: file.name }); document.body.append(a); a.click(); a.remove();
           } }, "📤 Export all recipes"),
           h("button", { class: "btn ghost", onclick: importFile }, "Restore / import")),
         h("p", { class: "muted small" }, persisted ? "This phone keeps the recipes permanently ✓"
-          : "Tip: add Recipe Box to your Home Screen (Share → Add to Home Screen) so iPhone keeps your recipes permanently.")));
+          : "Tip: add Recipe Pot to your Home Screen (Share → Add to Home Screen) so iPhone keeps your recipes permanently.")));
   }
 
   // ------------------------------------------------------------------ router

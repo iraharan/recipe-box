@@ -336,7 +336,7 @@
 
   /** Collection (as made on the PC or exported by either app) -> drafts with their source as author. */
   function parseCollection(obj) {
-    if (!isCollection(obj)) throw new Error("This isn't a Recipe Box collection file");
+    if (!isCollection(obj)) throw new Error("This isn't a Recipe Pot collection file");
     return obj.recipes.filter((r) => r && String(r.title || "").trim()).map((r) => {
       const ingredients = (r.ingredients || []).map((x) =>
         typeof x === "string" ? parseIngredient(x) : { ...parseIngredient(x.raw || x.item || ""), ...x });

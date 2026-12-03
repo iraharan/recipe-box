@@ -1,6 +1,6 @@
 {
-  "name": "Recipe Box",
-  "short_name": "Recipe Box",
+  "name": "Recipe Pot",
+  "short_name": "Recipe Pot",
   "description": "Your family recipe collection: scan, import, search and find what you can cook.",
   "start_url": "./",
   "scope": "./",
