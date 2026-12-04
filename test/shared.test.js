@@ -17,8 +17,13 @@ test("notes and favourites on Aayi's recipes travel both ways, removals too", ()
   for (const p of [phones.A, phones.B, phones.C]) {
     assert.deepEqual(p.recipes["aayi's dal"].notes, []);
     assert.equal(p.recipes["aayi's dal"].fav, true);
-    assert.equal(p.recipes["aayi's dal"].recipe, null); // Aayi's recipe itself is never rewritten
   }
+});
+
+test("Aayi's recipes are only shared once edited, and then the correction reaches the others", () => {
+  assert.equal(at("A", 1000).sent, "banana bread");
+  assert.equal(at("B", 10000).sent, "aayi's dal,banana bread");
+  for (const p of [phones.A, phones.B]) assert.deepEqual(p.recipes["aayi's dal"].recipe.ingredients, ["1 cup toor dal", "1 tsp turmeric"]);
 });
 
 test("a recipe and its edits reach the other phones; the photo and its removal too", () => {

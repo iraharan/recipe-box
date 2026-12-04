@@ -68,10 +68,10 @@
     for (const r of all) { const k = S.keyOf(r.title); if (k && !byKey.has(k)) byKey.set(k, r); }
     const recipes = {};
     for (const [k, r] of byKey) {
-      // Aayi's recipes are on every phone already: only their notes, favourite and photo travel.
-      const json = isFamily(r) ? null : S.stable(recipeJson(r));
+      // Aayi's recipes are on every phone already: one is only sent once it has been edited.
+      const json = S.stable(recipeJson(r));
       recipes[k] = {
-        recipe: json && JSON.parse(json), hash: json && fingerprint(json), fav: !!r.favorite,
+        recipe: JSON.parse(json), hash: fingerprint(json), family: isFamily(r), fav: !!r.favorite,
         notes: (r.journal || []).filter(Boolean), coverHash: r.cover ? "c" + (r.coverStamp || r.cover.size) : null,
       };
     }
@@ -103,7 +103,7 @@
   }
 
   /** Applies what came from the other phones. Returns {created, changed}. */
-  async function apply(out, here) {
+  async function apply(out, here, missing) {
     let created = 0;
     const put = [];
     const byKey = new Map(here.byKey);
@@ -122,7 +122,8 @@
       if ("cover" in o) {
         if (o.cover == null) { if (r.cover) { delete r.cover; delete r.coverStamp; touched = true; } }
         else {
-          try { r.cover = await (await fetch(o.cover)).blob(); r.coverStamp = Date.now(); touched = true; } catch {}
+          const blob = await photoBlob(o.cover);
+          if (blob) { r.cover = blob; r.coverStamp = Date.now(); touched = true; } else missing.add(k);
         }
       }
       if (touched) put.push(r);
@@ -141,7 +142,7 @@
     return { created, changed: put.length > 0 || shopChanged || planChanged };
   }
 
-  // ------------------------------------------------------------------ the shared file
+  // ------------------------------------------------------------------ the shared file and the photo files
 
   const keys = new Map(); // derived keys by passphrase + salt
   const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -157,15 +158,20 @@
     return keys.get(id);
   }
 
-  async function decode(text, sha) {
+  /** Opens a locked file: {plain, salt, iterations}. */
+  async function unlock(text) {
     const enc = JSON.parse(text);
     const salt = b64(enc.salt);
     let plain;
     try { plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(enc.iv) }, await keyFor(salt, enc.iterations), b64(enc.data)); }
     catch { throw new Error("The family passphrase doesn't open the shared file. Check it matches the other phones."); }
-    const doc = JSON.parse(new TextDecoder().decode(plain));
-    if (doc.format !== "recipebox-shared") throw new Error("That isn't a Recipe Pot shared file");
-    return { doc, sha, salt, iterations: enc.iterations };
+    return { plain: new TextDecoder().decode(plain), salt, iterations: enc.iterations };
+  }
+
+  async function lock(plain, salt, iterations) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await keyFor(salt, iterations), new TextEncoder().encode(plain)));
+    return JSON.stringify({ v: 1, kdf: "PBKDF2-SHA256", iterations, salt: toB64(salt), iv: toB64(iv), data: toB64(data) });
   }
 
   const api = (path, init = {}) => fetch(`https://api.github.com/repos/${Sharing.repository}${path ? "/" + path : ""}`, {
@@ -173,48 +179,88 @@
     headers: { Authorization: "Bearer " + Sharing.token, Accept: "application/vnd.github+json", ...(init.headers || {}) },
   });
 
-  async function download() {
+  /** A file from the repository and its version ({text, sha}), or null if it isn't there. */
+  async function fetchFile(path) {
     if (!Sharing.canSend) {
       // Without a token: the copy next to the app (GitHub may take a few minutes to show the newest one).
-      const res = await fetch(FILE, { cache: "no-cache" });
-      if (res.status === 404) return { doc: null, iterations: ITERATIONS };
+      const res = await fetch(path, { cache: "no-cache" });
+      if (res.status === 404) return null;
       if (!res.ok) throw new Error("Couldn't fetch the shared file (" + res.status + ")");
-      return decode(await res.text(), null);
+      return { text: await res.text(), sha: null };
     }
-    const res = await api("contents/" + FILE);
+    const res = await api("contents/" + path);
     if (res.status === 404) {
       const repo = await api("");
       if (!repo.ok) throw new Error(`Couldn't find ${Sharing.repository} on GitHub. Check the name, and that the token includes it.`);
-      return { doc: null, iterations: ITERATIONS };
+      return null;
     }
     if (res.status === 401 || res.status === 403) throw new Error(`GitHub didn't accept the token (check it can write to ${Sharing.repository})`);
     if (!res.ok) throw new Error("GitHub said " + res.status);
     const meta = await res.json();
-    let text;
-    if (meta.encoding === "base64" && meta.content) text = atob(meta.content.replace(/\n/g, ""));
-    else {
-      const raw = await api("git/blobs/" + meta.sha, { headers: { Accept: "application/vnd.github.raw" } });
-      if (!raw.ok) throw new Error("GitHub said " + raw.status);
-      text = await raw.text();
-    }
-    return decode(text, meta.sha);
+    if (meta.encoding === "base64" && meta.content) return { text: atob(meta.content.replace(/\n/g, "")), sha: meta.sha };
+    const raw = await api("git/blobs/" + meta.sha, { headers: { Accept: "application/vnd.github.raw" } });
+    if (!raw.ok) throw new Error("GitHub said " + raw.status);
+    return { text: await raw.text(), sha: meta.sha };
+  }
+
+  async function download() {
+    const file = await fetchFile(FILE);
+    if (!file) return { doc: null, iterations: ITERATIONS };
+    const { plain, salt, iterations } = await unlock(file.text);
+    const doc = JSON.parse(plain);
+    if (doc.format !== "recipebox-shared") throw new Error("That isn't a Recipe Pot shared file");
+    return { doc, sha: file.sha, salt, iterations };
+  }
+
+  /** Writes a file to the repository; returns GitHub's answer code. */
+  async function put(path, content, sha, message) {
+    const res = await api("contents/" + path, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, content: btoa(content), ...(sha ? { sha } : {}) }),
+    });
+    return res.status;
+  }
+
+  function failed(status) {
+    if ([401, 403, 404].includes(status)) throw new Error(`GitHub didn't let this token change ${Sharing.repository} (it needs Contents: Read and write)`);
+    throw new Error("GitHub said " + status);
   }
 
   /** Replaces the shared file. Returns false when another phone changed it meanwhile. */
-  async function upload(plain, remote) {
-    const salt = remote.salt || crypto.getRandomValues(new Uint8Array(16));
-    const iterations = remote.iterations || ITERATIONS;
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await keyFor(salt, iterations), new TextEncoder().encode(plain)));
-    const locked = JSON.stringify({ v: 1, kdf: "PBKDF2-SHA256", iterations, salt: toB64(salt), iv: toB64(iv), data: toB64(data) });
-    const res = await api("contents/" + FILE, {
-      method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: "Recipe Pot: family sharing", content: btoa(locked), ...(remote.sha ? { sha: remote.sha } : {}) }),
-    });
-    if (res.ok) return true;
-    if (res.status === 409 || res.status === 422) return false;
-    if ([401, 403, 404].includes(res.status)) throw new Error(`GitHub didn't let this token change ${Sharing.repository} (it needs Contents: Read and write)`);
-    throw new Error("GitHub said " + res.status);
+  async function upload(plain, remote, salt) {
+    const status = await put(FILE, await lock(plain, salt, remote.iterations || ITERATIONS), remote.sha, "Recipe Pot: family sharing");
+    if (status === 200 || status === 201) return true;
+    if (status === 409 || status === 422) return false;
+    failed(status);
+  }
+
+  /** Sends new photos, each in its own locked file, once (one already there is left as it is). */
+  async function sendPhotos(outbox, salt, iterations) {
+    for (const [id, data] of [...outbox]) {
+      const status = await put(`photos/${id}.enc.json`, await lock(data, salt, iterations || ITERATIONS), null, "Recipe Pot: dish photo");
+      if (![200, 201, 422].includes(status)) failed(status);
+      outbox.delete(id);
+    }
+  }
+
+  /** The picture behind a shared photo reference, as a Blob, or null if it can't be fetched yet. */
+  async function photoBlob(ref) {
+    try {
+      let data = ref;
+      if (!ref.startsWith("data:")) {
+        const id = ref.replace(/^photo:/, "");
+        if (!/^[0-9a-f]{32}$/.test(id)) return null;
+        const file = await fetchFile(`photos/${id}.enc.json`);
+        if (!file) return null;
+        data = (await unlock(file.text)).plain;
+      }
+      return await (await fetch(data)).blob();
+    } catch { return null; }
+  }
+
+  async function sha256hex(text) {
+    const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+    return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
   // ------------------------------------------------------------------ sharing
@@ -239,8 +285,16 @@
     try { seen = JSON.parse(ls.get(repoKey("seen")) || "{}") || {}; } catch {}
     const here = await gather(base);
     const mine = S.changes(base, seen, here.local, now);
+    // A changed dish photo goes in its own locked file, sent once; the shared file only holds "photo:<id>".
+    const outbox = new Map();
     for (const [k, m] of Object.entries(mine.recipes)) {
-      if (m.cover && m.cover.data === undefined) m.cover.data = await picture(here.byKey.get(k).cover);
+      if (!m.cover || m.cover.data !== undefined) continue;
+      if (!Sharing.canSend) { m.cover.data = "photo:local"; continue; } // a phone that only receives never sends photos
+      const data = await picture(here.byKey.get(k).cover);
+      if (!data) { m.cover.data = null; continue; }
+      const id = (await sha256hex(data)).slice(0, 32);
+      outbox.set(id, data);
+      m.cover.data = "photo:" + id;
     }
     const nothing = !Object.keys(mine.recipes).length && !Object.keys(mine.shopping).length && !Object.keys(mine.plan).length;
     if (quick && (nothing || !Sharing.canSend) && now - lastLook < 15 * 60000) return { message: "Nothing new" };
@@ -248,8 +302,11 @@
     let remote = await download();
     let merged = S.prune(S.merge(remote.doc, mine), now, today);
     let sent = false, tries = 0;
+    const newSalt = crypto.getRandomValues(new Uint8Array(16));
     while (Sharing.canSend && !S.same(merged, remote.doc)) {
-      if (await upload(S.stable(merged), remote)) { sent = true; break; }
+      const salt = remote.salt || newSalt;
+      await sendPhotos(outbox, salt, remote.iterations); // first, so no phone sees a photo that isn't there yet
+      if (await upload(S.stable(merged), remote, salt)) { sent = true; break; }
       // Another phone shared at the same moment: take its changes in and try again.
       if (++tries >= 4) throw new Error("Another phone was sharing at the same moment. Try again in a minute.");
       remote = await download();
@@ -258,10 +315,13 @@
     lastLook = now;
 
     const out = S.outcome(merged, mine, here.local, seen);
-    const got = await apply(out, here);
+    const missing = new Set();
+    const got = await apply(out, here, missing);
     const after = await gather(base);
     const hashes = Object.fromEntries(Object.entries(after.local.recipes).map(([k, r]) => [k, { hash: r.hash, coverHash: r.coverHash }]));
-    ls.set(repoKey("seen"), JSON.stringify(S.nextSeen(merged, mine, seen, hashes, Sharing.canSend)));
+    const next = S.nextSeen(merged, mine, seen, hashes, Sharing.canSend);
+    for (const k of missing) if (next[k]) delete next[k].coverAt; // a photo that couldn't be fetched yet is tried again
+    ls.set(repoKey("seen"), JSON.stringify(next));
     ls.set(repoKey("base"), JSON.stringify(S.withoutPictures(Sharing.canSend ? merged : S.prune(remote.doc || S.empty(), now, today))));
     ls.set("sharedAt", String(now));
     const parts = [sent && "Shared your changes", got.created && `brought in ${got.created} new recipe${got.created === 1 ? "" : "s"}`].filter(Boolean);

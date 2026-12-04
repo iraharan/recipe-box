@@ -50,9 +50,10 @@
    * What changed on this phone since the last sync, as a partial shared document stamped [now].
    *   base:  the shared document as it was after the last sync (for notes, favourites, list and plan);
    *   seen:  { titleKey: {hash, coverHash} } — this phone's own fingerprints of each recipe and photo at the last sync;
-   *   local: { recipes: { titleKey: {recipe|null, hash|null, fav, notes: [line], coverHash|null} },
+   *   local: { recipes: { titleKey: {recipe|null, hash|null, family?, fav, notes: [line], coverHash|null} },
    *            shopping: [{text, done}], plan: ["yyyy-mm-dd|titleKey"] }
    * A changed photo is marked {at, data: undefined}; the caller fills in the picture.
+   * Aayi's recipes (family: true) are on every phone already, so one is only sent once it has been edited here.
    */
   function changes(base, seen, local, now) {
     base = base || empty(); seen = seen || {};
@@ -73,7 +74,7 @@
       const b = base.recipes[k] || {}, s = seen[k] || {};
       const m = { notes: {} };
       let any = false;
-      if (r.recipe && r.hash !== s.hash) { m.body = { at: now, recipe: r.recipe }; any = true; }
+      if (r.recipe && r.hash !== s.hash && !(r.family && !s.hash)) { m.body = { at: now, recipe: r.recipe }; any = true; }
       if (!!r.fav !== !!b.fav?.v) { m.fav = { at: now, v: !!r.fav }; any = true; }
       if ((r.coverHash || null) !== (s.coverHash || null)) { m.cover = { at: now, data: r.coverHash ? undefined : null }; any = true; }
       const lines = new Set(r.notes || []);
@@ -109,8 +110,8 @@
    * What this phone should now hold, after [merged] (= remote + [mine]):
    *   { shopping: [{text, done}] in this phone's order, new ones last; plan: [keys];
    *     recipes: { titleKey: {fav, notes: [newest first], body?: recipe to write, cover?: picture to write (null = remove)} } }
-   * A recipe this phone doesn't have is only listed when there is a recipe to create. Aayi's recipes (shared as
-   * references, without a body) are never rewritten.
+   * A recipe this phone doesn't have is only listed when there is a recipe to create. Aayi's recipes travel
+   * without a body until someone edits one; the edited version then reaches every phone.
    */
   function outcome(merged, mine, local, seen) {
     seen = seen || {};

@@ -5,11 +5,13 @@
  */
 const S = require("../shared.js");
 
+const DAL = { title: "Aayi's Dal", source: "Aayi", ingredients: ["1 cup toor dal"], steps: ["Boil."] };
+
 /** The steps. "write: false" is an iPhone without a GitHub token: it receives but doesn't send. */
 const steps = [
-  { d: "A", op: "addRecipe", key: "aayi's dal", family: true },
-  { d: "B", op: "addRecipe", key: "aayi's dal", family: true },
-  { d: "C", op: "addRecipe", key: "aayi's dal", family: true },
+  { d: "A", op: "addRecipe", key: "aayi's dal", family: true, recipe: DAL },
+  { d: "B", op: "addRecipe", key: "aayi's dal", family: true, recipe: DAL },
+  { d: "C", op: "addRecipe", key: "aayi's dal", family: true, recipe: DAL },
   { d: "A", op: "addRecipe", key: "banana bread", recipe: { title: "Banana Bread", ingredients: ["3 bananas"], steps: ["Bake."] } },
   { d: "A", op: "addShop", text: "2 onions" },
   { d: "B", op: "addShop", text: "Milk" },
@@ -28,6 +30,8 @@ const steps = [
   { d: "B", op: "sync", now: 4000, today: "2026-12-03", write: true },
   { d: "A", op: "sync", now: 5000, today: "2026-12-03", write: true },
   { d: "B", op: "sync", now: 6000, today: "2026-12-03", write: true },
+  // B corrects Aayi's dal: the correction is shared (unedited Aayi recipes never are).
+  { d: "B", op: "editRecipe", key: "aayi's dal", recipe: { ...DAL, ingredients: ["1 cup toor dal", "1 tsp turmeric"] } },
   // C has no token: its own changes stay on C and survive later syncs, and it still receives.
   { d: "C", op: "addShop", text: "Curry leaves" },
   { d: "C", op: "sync", now: 7000, today: "2026-12-03", write: false },
@@ -57,7 +61,7 @@ function run() {
     const p = phones[s.d];
     const k = S.keyOf;
     switch (s.op) {
-      case "addRecipe": p.recipes[s.key] = { recipe: s.family ? null : s.recipe, fav: false, notes: [], cover: null }; break;
+      case "addRecipe": p.recipes[s.key] = { recipe: s.recipe, family: !!s.family, fav: false, notes: [], cover: null }; break;
       case "deleteRecipe": delete p.recipes[s.key]; break;
       case "editRecipe": p.recipes[s.key].recipe = s.recipe; break;
       case "addShop": p.shopping.push({ text: s.text, done: false }); break;
@@ -68,7 +72,7 @@ function run() {
       case "fav": p.recipes[s.key].fav = s.v; break;
       case "cover": p.recipes[s.key].cover = s.data; break;
       case "plan": p.plan = s.add ? [...new Set([...p.plan, s.key])] : p.plan.filter((x) => x !== s.key); break;
-      case "sync": log.push({ d: s.d, now: s.now, uploaded: sync(p, server, s) }); break;
+      case "sync": log.push({ d: s.d, now: s.now, uploaded: sync(p, server, s), sent: Object.keys(server.doc?.recipes || {}).filter((k) => server.doc.recipes[k].body).sort().join(",") }); break;
     }
   }
   return { log, phones, server: server.doc };
@@ -78,7 +82,7 @@ function run() {
 function sync(p, server, s) {
   const view = (q) => ({
     recipes: Object.fromEntries(Object.entries(q.recipes).map(([key, r]) => [key, {
-      recipe: r.recipe, hash: r.recipe ? S.stable(r.recipe) : null, fav: r.fav, notes: r.notes, coverHash: r.cover || null,
+      recipe: r.recipe, hash: r.recipe ? S.stable(r.recipe) : null, family: !!r.family, fav: r.fav, notes: r.notes, coverHash: r.cover || null,
     }])),
     shopping: q.shopping, plan: q.plan,
   });
@@ -91,7 +95,7 @@ function sync(p, server, s) {
   p.shopping = out.shopping;
   p.plan = out.plan;
   for (const [key, o] of Object.entries(out.recipes)) {
-    const r = p.recipes[key] || (p.recipes[key] = { recipe: null, fav: false, notes: [], cover: null });
+    const r = p.recipes[key] || (p.recipes[key] = { recipe: null, family: false, fav: false, notes: [], cover: null });
     r.fav = o.fav; r.notes = o.notes;
     if (o.body) r.recipe = o.body;
     if ("cover" in o) r.cover = o.cover;

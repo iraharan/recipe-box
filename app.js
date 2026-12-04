@@ -1145,7 +1145,7 @@
     const store = () => { S.token = token.value; S.repository = repo.value; };
     return h("section", { class: "pad" },
       h("h2", {}, "Family sharing"),
-      h("p", {}, "Share with every family phone, Android and iPhone: your own recipes, cooking notes, favourites, dish photos, the shopping list and the week plan. Everything is locked with the family passphrase. Deleting a recipe only removes it from this phone."),
+      h("p", {}, "Share with every family phone, Android and iPhone: your own recipes, cooking notes, favourites, dish photos, the shopping list and the week plan. Everything is locked with the family passphrase. Corrections to Aayi's recipes are shared too. Deleting a recipe only removes it from this phone."),
       h("p", { class: "small" }, "To send as well as receive, this iPhone needs its own GitHub token (without one it only receives). On GitHub open Settings → Developer settings → Fine-grained tokens → Generate new token. Choose Only select repositories → recipe-box, and set Contents to Read and write. Paste it below. It stays only on this iPhone."),
       h("a", { class: "btn ghost", href: "https://github.com/settings/personal-access-tokens/new", target: "_blank", rel: "noopener" }, "Open GitHub tokens"),
       token, repo,
