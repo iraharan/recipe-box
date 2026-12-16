@@ -849,6 +849,10 @@
       "Settings → Export all recipes saves everything, including your notes, as one file for Files or iCloud Drive.",
       "Add Recipe Pot to your Home Screen so the iPhone keeps your recipes permanently.",
       "Recipes sent from the Android app (Settings → Send to iPhone there) arrive here by themselves when you open Recipe Pot."]],
+    ["menu_book", "On a computer", [
+      "Open the same web address in a computer browser: recipes show as cards, and a recipe shows the ingredients beside the method.",
+      "When checking a recipe, the original page shows large beside the boxes. Click it to zoom in.",
+      "Keys: / to search, Esc to close or go back, and in cooking mode the arrow keys or space bar for the next and previous step."]],
   ];
   function guide() {
     fill(main, topbar("Guide", { back: true, sub: "HOW TO USE RECIPE POT" }),
@@ -997,8 +1001,11 @@
     fill(main, 
       topbar(r.status === STATUS.SAVED ? "Edit recipe" : "Check recipe", { back: true, actions,
         sub: queue ? `${(await Store.all()).filter((x) => x.status === STATUS.REVIEW || x.status === STATUS.FAILED).length} LEFT TO CHECK` : null }),
-      photoStrip(r.photos || [], "big"),
-      body,
+      // Phone: a strip of small pages above the boxes. Computer: the pages large on the left, the boxes beside them.
+      r.photos?.length ? h("div", { class: "editgrid" },
+        h("div", { class: "pagecol" }, photoStrip(r.photos, "big"),
+          h("div", { class: "pages" }, r.photos.map((p, i) => h("img", { src: photoUrl(p), alt: `Page ${i + 1}`, onclick: () => photoViewer(p) })))),
+        body) : body,
       r.status !== STATUS.PROCESSING ? h("div", { class: "savebar" }, h("button", { class: "btn wide", onclick: async () => {
         const fresh = await Store.get(r.id);
         if (!fresh) return go("#/");
@@ -1207,6 +1214,34 @@
     return home();
   }
   window.addEventListener("hashchange", render);
+
+  // Keyboard, for computers: / to search, Esc to close or go back, arrows (or space) through the steps when cooking.
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    const el = e.target, typing = el.matches?.("input, textarea, select, [contenteditable]");
+    if (e.key === "Escape") {
+      const tour = document.querySelector(".tour");
+      const top = [...document.querySelectorAll(".overlay, .sheetbg")].pop();
+      if (tour) return; // the tour has its own Skip button
+      if (top) { e.preventDefault(); const cancel = top.querySelector(".row-btns .btn.ghost"); if (cancel) cancel.click(); else top.classList.contains("overlay") ? top.remove() : top.dispatchEvent(new MouseEvent("click", { bubbles: true })); return; }
+      if (typing) { el.blur(); return; }
+      const back = main.querySelector(".bar [aria-label=Back]");
+      if (back) { e.preventDefault(); back.click(); }
+      return;
+    }
+    if (typing || document.querySelector(".overlay, .sheetbg, .tour")) return;
+    if (e.key === "/") {
+      const search = main.querySelector("input.search");
+      if (search) { e.preventDefault(); search.focus(); search.select(); }
+      return;
+    }
+    if (main.dataset.page === "cookmode") {
+      const [prev, next] = main.querySelectorAll(".cooknav .btn");
+      const forward = e.key === "ArrowRight" || e.key === "PageDown" || (e.key === " " && !el.matches?.("button"));
+      if (forward && next && !/Finished/.test(next.textContent)) { e.preventDefault(); next.click(); }
+      else if ((e.key === "ArrowLeft" || e.key === "PageUp") && prev && !prev.disabled) { e.preventDefault(); prev.click(); }
+    }
+  });
   // Live updates while recipes are being read: refresh the home list, and the review screen when reading ends.
   Store.onChange(async () => {
     RB.localChanged();

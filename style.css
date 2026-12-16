@@ -473,3 +473,16 @@ p.error { color: var(--err); }
   main[data-page="cook"] .list > :not(.row), main[data-page="contents"] .list > :not(.row) { grid-column: 1 / -1; }
   main[data-page="cook"] .addline, main[data-page="cook"] .pad:has(.dietswitch) { max-width: 720px; }
 }
+
+/* Checking or editing a recipe on a computer: the scanned pages large on the left, kept in view, the boxes on the right. */
+.pagecol .pages { display: none; }
+@media (min-width: 960px) {
+  main[data-page="check"], main[data-page="edit"] { max-width: 1240px; }
+  main[data-page="check"] .savebar .btn, main[data-page="edit"] .savebar .btn { max-width: 1192px; }
+  .editgrid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 0 28px; align-items: start; padding-left: 24px; }
+  .pagecol { position: sticky; top: 72px; max-height: calc(100vh - 160px); overflow-y: auto; scrollbar-width: thin; padding-top: 8px; }
+  .pagecol .strip { display: none; }
+  .pagecol .pages { display: flex; flex-direction: column; gap: 12px; }
+  .pagecol .pages img { width: 100%; height: auto; border-radius: 14px; box-shadow: var(--shadow-sm); cursor: zoom-in; background: var(--sage); }
+  .editgrid > .pad { padding-left: 0; padding-right: 24px; }
+}
