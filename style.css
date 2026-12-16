@@ -426,3 +426,50 @@ h2.sect.day .linkbtn { color: var(--gold); font-weight: 600; font-size: .95rem; 
 
 /* A problem worth noticing (e.g. sharing failed) */
 p.error { color: var(--err); }
+
+/* ------------------------------------------------------------------ computers and wide tablets
+   Phones are untouched. From 960px, the pages that gain from room use it: filters beside a grid of recipe cards,
+   ingredients beside the method, the shopping list and week plan in columns. Reading pages keep their width. */
+@media (min-width: 960px) {
+  main[data-page="home"], main[data-page="r"], main[data-page="shop"], main[data-page="plan"],
+  main[data-page="cook"], main[data-page="contents"] { max-width: 1240px; }
+  main[data-page] .bar { padding-left: 24px; padding-right: 24px; }
+
+  /* Home: search and filters on the left (they stay in view), recipe cards on the right. */
+  .homegrid { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 0 20px; align-items: start; }
+  .homeside { position: sticky; top: 72px; max-height: calc(100vh - 80px); overflow-y: auto; padding-bottom: 16px; scrollbar-width: thin; }
+  .homeside .filtergrid .chip { font-size: .95rem; }
+  .homegrid .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; align-content: start; padding: 0 24px 24px 0; }
+  .homegrid .list > :not(.row) { grid-column: 1 / -1; }
+  .homegrid .list h2.sect { margin: 14px 0 0; }
+  .homegrid .list .row { width: auto; margin: 0; padding: 0; flex-direction: column; align-items: stretch; gap: 0; overflow: hidden; text-align: left;
+    transition: border-color .15s, box-shadow .15s; }
+  .homegrid .list .row:hover { border-color: var(--gold); box-shadow: var(--shadow-sm); }
+  .homegrid .list .thumb { width: 100%; height: 150px; border-radius: 0; }
+  .homegrid .list .thumb .emo { font-size: 3.2rem; }
+  .homegrid .list .rowtext { padding: 12px 14px 14px; }
+  .homegrid .list .rowtitle { font-size: 1.15rem; line-height: 1.25; }
+  main[data-page="home"] .fab { right: max(24px, calc(50% - 620px + 24px)); }
+
+  /* A recipe: a taller photo, then ingredients (kept in view) beside the method. */
+  main[data-page="r"] .hero { height: 340px; margin: 0 24px; }
+  main[data-page="r"] .recipe { padding-left: 24px; padding-right: 24px; }
+  main[data-page="r"] .recipe > .actiongrid, main[data-page="r"] .recipe > .startrow, main[data-page="r"] .recipe > .banner { max-width: 720px; }
+  .cookcols { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: 0 48px; align-items: start; }
+  .ingcol { position: sticky; top: 72px; max-height: calc(100vh - 80px); overflow-y: auto; scrollbar-width: thin; }
+  .methodcol .steps { font-size: 1.08rem; line-height: 1.6; }
+
+  /* Shopping list: the shop's sections side by side. */
+  main[data-page="shop"] .addline, main[data-page="shop"] .actiongrid.two { max-width: 720px; }
+  .aisles { columns: 3 300px; column-gap: 32px; padding: 0 8px; }
+  .aislegroup { break-inside: avoid; }
+
+  /* Week plan: one column per day, wrapping. */
+  .plandays { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 4px 16px; padding: 0 8px; align-items: start; }
+  .planday h2.sect { margin-top: 18px; white-space: nowrap; }
+
+  /* What can I cook? and Contents: two columns of results. */
+  main[data-page="cook"] .list, main[data-page="contents"] .list { display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
+  main[data-page="cook"] .list > :not(.row), main[data-page="contents"] .list > :not(.row) { grid-column: 1 / -1; }
+  main[data-page="cook"] .addline, main[data-page="cook"] .pad:has(.dietswitch) { max-width: 720px; }
+}

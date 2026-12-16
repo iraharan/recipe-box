@@ -228,9 +228,11 @@
         h("button", { class: "iconbtn round", "aria-label": "Shopping list", onclick: () => go("#/shop") }, sym("shopping_cart", "sym ink"),
           shopCount() ? h("b", { class: "badge" }, shopCount()) : null),
         h("button", { class: "iconbtn round", "aria-label": "Settings", onclick: () => go("#/settings") }, sym("settings", "sym ink"))] }),
-      h("div", { class: "pad" }, search, dietSwitch(() => home())), chips, daily,
-      !all.length ? welcome() : null,
-      list,
+      // On a computer the search and filters sit on the left and the recipes fill the rest as cards.
+      h("div", { class: "homegrid" },
+        h("aside", { class: "homeside" }, h("div", { class: "pad" }, search, dietSwitch(() => home())), chips, daily,
+          !all.length ? welcome() : null),
+        list),
       // Add recipe: a round gold button that is always in reach.
       h("button", { class: "fab", "aria-label": "Add recipe", onclick: () => { tap(); addSheet(); } }, sym("add", "sym")),
     );
@@ -420,7 +422,7 @@
     }
     function draw() {
       const entries = lines.map((l) => [l.slice(0, 10), l.slice(11), l]).filter(([, id]) => byId.has(id));
-      fill(body, week().map((d) => [
+      fill(body, h("div", { class: "plandays" }, week().map((d) => h("div", { class: "planday" },
         h("h2", { class: "sect day" }, h("span", {}, dayName(d)), h("small", {}, shortDate(d)), h("i", { "aria-hidden": "true" }),
           h("button", { class: "linkbtn", onclick: () => picker(d) }, "+ Add")),
         entries.filter(([day]) => day === d).map(([, id, l]) => {
@@ -428,7 +430,7 @@
           return h("div", { class: "row planrow" },
             h("button", { class: "rowtext", onclick: () => go("#/r/" + r.id) }, h("span", { class: "emo" }, recipeEmoji(r)), h("span", { class: "rowtitle" }, r.title)),
             h("button", { class: "iconbtn", "aria-label": "Remove from plan", onclick: () => save(lines.filter((x) => x !== l)) }, icon("x")));
-        })]),
+        })))),
         entries.length ? h("div", { class: "savebar" }, h("button", { class: "btn wide", onclick: () => {
           const have = Settings.pantry;
           const want = entries.flatMap(([, id]) => byId.get(id).ingredients
@@ -630,16 +632,19 @@
           h("div", { class: "rowtext" }, h("div", { class: "bannertitle" }, "Enjoy!"), h("div", { class: "rowsub" }, "Add a photo of your dish?")),
           h("button", { class: "btn tonal", onclick: () => { detailState.askPhoto = false; photoInput.click(); } }, "Add photo"),
           h("button", { class: "iconbtn", "aria-label": "Not now", onclick: () => { detailState.askPhoto = false; render(); } }, icon("x"))) : null,
+        // Ingredients beside the method on a computer; one after the other on a phone.
+        h("div", { class: "cookcols" }, h("section", { class: "ingcol" },
         section2("Ingredients"),
         h("div", { class: "scalegrid" + (imperial || metric ? " five" : "") },
           imperial || metric ? h("button", { class: "chip metric" + (metric ? " on" : ""), onclick: () => { tap(); Settings.metric = !metric; detail(id); } }, "g / ml") : null,
           [0.5, 1, 2, 3].map((v) => h("button", { class: "chip" + (factor === v ? " on" : ""),
             onclick: () => { detailState.factor = v; detail(id); } }, v === 1 && !(imperial || metric) ? "Original" : RB.formatAmount(v) + "×"))),
-        h("ul", { class: "ings" }, r.ingredients.map((i) => h("li", {}, show(i.raw) + (i.optional && !/optional/i.test(i.raw) ? " (optional)" : "")))),
+        h("ul", { class: "ings" }, r.ingredients.map((i) => h("li", {}, show(i.raw) + (i.optional && !/optional/i.test(i.raw) ? " (optional)" : ""))))),
+        h("section", { class: "methodcol" },
         section2("Method"),
         h("ol", { class: "steps" }, r.steps.map((s, n) => h("li", {}, metric ? RB.toMetric(s.text) : s.text,
           RB.durations(s.text).length ? h("div", { class: "timers" }, RB.durations(s.text).map((d) =>
-            h("button", { class: "timerchip", onclick: () => startTimer(`Step ${n + 1} · ${d.label}`, d.seconds) }, sym("timer"), "Start " + d.label))) : null))),
+            h("button", { class: "timerchip", onclick: () => startTimer(`Step ${n + 1} · ${d.label}`, d.seconds) }, sym("timer"), "Start " + d.label))) : null))))),
         r.journal?.length ? [section2("Your notes"), h("ul", { class: "journal" }, r.journal.map((line) => {
           const [d, note] = line.split("\t");
           return h("li", {}, h("div", {}, h("small", {}, niceDate(d)), h("p", {}, note)),
@@ -913,8 +918,8 @@
           } }, sym("ios_share"), h("span", {}, "Share list")),
           h("button", { class: "chip tile", disabled: !bought.length, onclick: () => save(toBuy) }, sym("check_circle"), h("span", {}, "Clear ticked"))),
         !list.length ? h("p", { class: "muted pad" }, "Your list is empty. Tap the microphone and say what you need, or tap Shopping list on a recipe.") : null,
-        [...groups, ...(bought.length ? [["In the basket", bought]] : [])].map(([a, xs]) =>
-          [h("div", { class: "aisle" }, a.toUpperCase()), h("ul", { class: "shoplist" }, xs.map(item))]));
+        h("div", { class: "aisles" }, [...groups, ...(bought.length ? [["In the basket", bought]] : [])].map(([a, xs]) =>
+          h("div", { class: "aislegroup" }, h("div", { class: "aisle" }, a.toUpperCase()), h("ul", { class: "shoplist" }, xs.map(item))))));
     }
     draw();
     fill(main, topbar("Shopping list", { back: true }),
@@ -1187,6 +1192,7 @@
     const [, route, id] = (location.hash || "#/").match(/^#\/([a-z]*)\/?(\d*)/) || [];
     if (ticket !== rendering) return;
     window.scrollTo(0, 0);
+    main.dataset.page = route || "home"; // wide screens lay some pages out in columns (style.css)
     if (route === "r") return detail(id);
     if (route === "cookmode") return cookMode(id);
     if (route === "plan") return plan();
