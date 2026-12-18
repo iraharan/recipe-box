@@ -30,11 +30,16 @@
   let urls = [];
   const photoUrl = (blob) => { const u = URL.createObjectURL(blob); urls.push(u); return u; };
 
-  function toast(msg) {
-    const t = h("div", { class: "toast", role: "status" }, msg);
+  /** A short message at the bottom; with undo, an Undo button stays for a few seconds longer. */
+  function toast(msg, undo) {
+    document.querySelectorAll(".toast.undo").forEach((x) => x.remove()); // one undo at a time
+    let gone = false;
+    const hide = () => { if (gone) return; gone = true; t.classList.remove("show"); setTimeout(() => t.remove(), 300); };
+    const t = h("div", { class: "toast" + (undo ? " undo" : ""), role: "status" }, h("span", {}, msg),
+      undo ? h("button", { class: "undobtn", onclick: () => { hide(); undo(); } }, "Undo") : null);
     document.body.append(t);
     setTimeout(() => t.classList.add("show"), 10);
-    setTimeout(() => { t.classList.remove("show"); setTimeout(() => t.remove(), 300); }, 3500);
+    setTimeout(hide, undo ? 7000 : 3500);
   }
 
   function topbar(title, { back, actions, sub } = {}) {
@@ -178,6 +183,8 @@
       fill(daily,
         homeState.chapter ? h("button", { class: "chapterpill", onclick: () => { homeState.chapter = null; draw(); } },
           sym("menu_book"), "Chapter: " + homeState.chapter, h("span", { class: "x" }, "✕")) : null,
+        homeState.chapter ? h("button", { class: "chapterpill ghostpill", onclick: () => go("#/book/" + encodeURIComponent(homeState.chapter)) },
+          sym("print"), "Print as a cookbook") : null,
         fest ? h("button", { class: "chapterpill", onclick: () => { homeState.festival = null; draw(); } },
           fest.emoji + "  For " + fest.name, h("span", { class: "x" }, "✕")) : null,
         browsing && upcoming && festCount ? h("button", { class: "daycard festcard", onclick: () => { tap(); homeState.festival = upcoming.festival.name; draw(); } },
@@ -186,6 +193,7 @@
             h("div", { class: "eyebrow" }, `✦  ${upcoming.festival.name.toUpperCase()} ${RB.festivalWhen(upcoming.days).toUpperCase()}`),
             h("div", { class: "daytitle" }, plural(festCount, "recipe") + " to make")), h("span", { class: "chev" }, "›")) : null,
         browsing && today ? dayCard(today) : null,
+        browsing ? backupBanner(saved) : null,
         // Recipes waiting to be checked: one tidy banner instead of a long list.
         toCheck.length ? h("div", { class: "banner" }, sym("edit"),
           h("div", { class: "rowtext" }, h("div", { class: "bannertitle" }, `${toCheck.length} to check`), h("div", { class: "rowsub" }, "A quick look at each new recipe")),
@@ -239,6 +247,34 @@
   }
 
   const shopCount = () => Settings.shopping.filter((x) => !x.done).length;
+
+  /** Saves every recipe as one file (share sheet on a phone, a download on a computer). True if it went. */
+  async function exportAll() {
+    const data = await Collection.export();
+    const file = new File([JSON.stringify(data)], `recipe-pot-backup-${new Date().toISOString().slice(0, 10)}.json`, { type: "application/json" });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: "Recipe Pot backup" }); }
+      catch (e) { if (e.name === "AbortError") return false; throw e; }
+    } else {
+      const a = h("a", { href: URL.createObjectURL(file), download: file.name }); document.body.append(a); a.click(); a.remove();
+    }
+    Settings.lastBackup = Date.now(); Settings.backupSnooze = 0;
+    toast("Backup saved ✓");
+    return true;
+  }
+  /** Your own work since the last backup: new or changed recipes. Aayi's recipes as loaded don't count (they can be loaded again). */
+  const unsaved = (saved) => { const since = Settings.lastBackup; return saved.filter((r) => r.updatedAt > since && !(isFamily(r) && r.updatedAt - r.createdAt < 6e4)).length; };
+  /** A gentle nudge on the home page: after a month with changes, or sooner after lots of them. "Not now" waits a week. */
+  function backupBanner(saved) {
+    const n = unsaved(saved), days = (Date.now() - Settings.lastBackup) / 864e5;
+    if (!n || Date.now() < Settings.backupSnooze || !(days >= 30 || n >= 25)) return null;
+    const b = h("div", { class: "banner" }, sym("cloud_upload"),
+      h("div", { class: "rowtext" }, h("div", { class: "bannertitle" }, "Back up your recipes"),
+        h("div", { class: "rowsub" }, `${plural(n, "recipe")} new or changed since ${Settings.backedUp ? "your last backup" : "you started"}`)),
+      h("button", { class: "btn tonal", onclick: () => exportAll().then((ok) => ok && b.remove()).catch((e) => toast("Couldn't save: " + e.message)) }, "Back up"),
+      h("button", { class: "iconbtn", "aria-label": "Not now", onclick: () => { Settings.backupSnooze = Date.now() + 7 * 864e5; b.remove(); } }, icon("x")));
+    return b;
+  }
   /** Picture for a recipe: your own photo, else the first scanned page; null means use the emoji. */
   const picture = (r) => r.cover || r.photos?.[0] || null;
 
@@ -429,7 +465,7 @@
           const r = byId.get(id);
           return h("div", { class: "row planrow" },
             h("button", { class: "rowtext", onclick: () => go("#/r/" + r.id) }, h("span", { class: "emo" }, recipeEmoji(r)), h("span", { class: "rowtitle" }, r.title)),
-            h("button", { class: "iconbtn", "aria-label": "Remove from plan", onclick: () => save(lines.filter((x) => x !== l)) }, icon("x")));
+            h("button", { class: "iconbtn", "aria-label": "Remove from plan", onclick: () => { save(lines.filter((x) => x !== l)); toast("Removed from the plan", () => save([...new Set([...lines, l])])); } }, icon("x")));
         })))),
         entries.length ? h("div", { class: "savebar" }, h("button", { class: "btn wide", onclick: () => {
           const have = Settings.pantry;
@@ -648,7 +684,11 @@
         r.journal?.length ? [section2("Your notes"), h("ul", { class: "journal" }, r.journal.map((line) => {
           const [d, note] = line.split("\t");
           return h("li", {}, h("div", {}, h("small", {}, niceDate(d)), h("p", {}, note)),
-            h("button", { class: "iconbtn", "aria-label": "Delete note", onclick: async () => { r.journal = r.journal.filter((x) => x !== line); await Store.put(r); render(); } }, icon("x")));
+            h("button", { class: "iconbtn", "aria-label": "Delete note", onclick: async () => {
+              const i = r.journal.indexOf(line);
+              r.journal = r.journal.filter((x) => x !== line); await Store.put(r); render();
+              toast("Note deleted", async () => { const now = await Store.get(r.id); if (!now) return; const j = [...(now.journal || [])]; j.splice(Math.min(i, j.length), 0, line); now.journal = j; await Store.put(now); render(); });
+            } }, icon("x")));
         }))] : null,
         r.notes ? [section2("Notes"), h("p", { class: "notes" }, r.notes)] : null,
         // The original pages, kept like a keepsake.
@@ -846,13 +886,15 @@
       "Tap the microphone and say “onions, two tomatoes and milk”. Amounts of the same thing are added together.",
       "Tick items in the shop; Clear ticked tidies up. Share list sends it on WhatsApp."]],
     ["cloud_upload", "Backup and the Android phone", [
-      "Settings → Export all recipes saves everything, including your notes, as one file for Files or iCloud Drive.",
+      "Settings → Export all recipes saves everything, including your notes, as one file for Files or iCloud Drive. The home page reminds you when it's been a while.",
+      "Deleted something by mistake? Tap Undo at the bottom of the screen straight away.",
       "Add Recipe Pot to your Home Screen so the iPhone keeps your recipes permanently.",
       "Recipes sent from the Android app (Settings → Send to iPhone there) arrive here by themselves when you open Recipe Pot."]],
     ["menu_book", "On a computer", [
       "Open the same web address in a computer browser: recipes show as cards, and a recipe shows the ingredients beside the method.",
       "When checking a recipe, the original page shows large beside the boxes. Click it to zoom in.",
-      "Keys: / to search, Esc to close or go back, and in cooking mode the arrow keys or space bar for the next and previous step."]],
+      "Keys: / to search, Esc to close or go back, and in cooking mode the arrow keys or space bar for the next and previous step.",
+      "Print a chapter as a cookbook: open Contents, pick a chapter, then Print as a cookbook. Choose Save as PDF to keep it or have it printed and bound."]],
   ];
   function guide() {
     fill(main, topbar("Guide", { back: true, sub: "HOW TO USE RECIPE POT" }),
@@ -864,6 +906,43 @@
   }
 
   // ------------------------------------------------------------------ contents
+
+  /** A chapter as a printed cookbook: cover, contents, then one recipe per page. Print, or Save as PDF from the print window. */
+  async function book(name) {
+    const list = (await Store.all()).filter((r) => r.status === STATUS.SAVED && chapterOf(r) === name)
+      .sort((a, b) => a.title.localeCompare(b.title));
+    if (!list.length) return go("#/contents");
+    const family = isFamily(list[0]);
+    const when = new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+    const printBtn = () => h("button", { class: "btn", onclick: () => window.print() }, sym("print", "sym ink"), "Print or save as PDF");
+    const page = (r, n) => h("article", { class: "bookrecipe", id: "b" + r.id },
+      h("div", { class: "bookhead" },
+        h("div", { class: "booknum" }, String(n + 1)),
+        h("div", {}, h("h2", {}, r.title),
+          h("p", { class: "muted" }, [r.prepMinutes && `prep ${r.prepMinutes} min`, r.cookMinutes && `cook ${r.cookMinutes} min`, r.servings && `serves ${r.servings}`].filter(Boolean).join(" · ")))),
+      r.cover ? h("img", { class: "bookphoto", src: photoUrl(r.cover), alt: "" }) : null,
+      h("div", { class: "bookcols" },
+        h("section", {}, h("h3", {}, "Ingredients"), h("ul", { class: "ings" }, r.ingredients.map((i) => h("li", {}, i.raw)))),
+        h("section", {}, h("h3", {}, "Method"), h("ol", { class: "steps" }, r.steps.map((x) => h("li", {}, x.text))))),
+      r.notes ? h("p", { class: "notes" }, h("b", {}, "Notes: "), r.notes) : null,
+      r.journal?.length ? h("div", { class: "booknotes" }, h("h3", {}, "From our kitchen"),
+        r.journal.slice(0, 5).map((line) => { const [d, note] = line.split("\t"); return h("p", {}, h("small", {}, niceDate(d)), " ", note); })) : null);
+    fill(main, topbar("Cookbook", { back: true, sub: `${plural(list.length, "RECIPE").toUpperCase()}` }),
+      h("div", { class: "pad bookbar" },
+        h("p", {}, "This is how the printed book will look: a cover, a contents page, then each recipe on its own page. In the print window you can choose ", h("b", {}, "Save as PDF"), " to keep it or send it to a print shop."),
+        printBtn()),
+      h("div", { class: "book" },
+        h("section", { class: "bookcover" },
+          h("div", { class: "bookbrand" }, "RECIPE POT"),
+          family ? h("div", { class: "ribbon" }, "✦  FROM AAYI'S KITCHEN") : null,
+          h("h1", {}, name),
+          h("div", { class: "bookrule" }),
+          h("p", {}, plural(list.length, "recipe") + " · " + when)),
+        h("section", { class: "bookcontents" },
+          h("h2", {}, "Contents"),
+          h("ol", {}, list.map((r) => h("li", {}, h("a", { href: "#b" + r.id, onclick: (e) => { e.preventDefault(); document.getElementById("b" + r.id)?.scrollIntoView({ behavior: "smooth" }); } }, r.title))))),
+        list.map(page)));
+  }
 
   /** A cookbook-style contents page: Aayi's books first, then other sources, then your own recipes. */
   async function contents() {
@@ -912,7 +991,11 @@
       };
       const item = (x) => h("li", { class: x.done ? "done" : "" },
         h("label", {}, h("input", { type: "checkbox", checked: x.done, onchange: (e) => tick(x, e.target.checked) }), h("span", {}, x.text)),
-        h("button", { class: "iconbtn", "aria-label": "Remove " + x.text, onclick: () => save(list.filter((y) => y !== x)) }, icon("x")));
+        h("button", { class: "iconbtn", "aria-label": "Remove " + x.text, onclick: () => {
+          const i = list.indexOf(x);
+          save(list.filter((y) => y !== x));
+          toast("Removed " + x.text, () => { const now = [...Settings.shopping]; now.splice(Math.min(i, now.length), 0, x); save(now); });
+        } }, icon("x")));
       fill(body,
         h("div", { class: "actiongrid two" },
           h("button", { class: "chip tile", disabled: !toBuy.length, onclick: async () => {
@@ -920,7 +1003,7 @@
             if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === "AbortError") return; } }
             await navigator.clipboard?.writeText(text); toast("Copied to clipboard");
           } }, sym("ios_share"), h("span", {}, "Share list")),
-          h("button", { class: "chip tile", disabled: !bought.length, onclick: () => save(toBuy) }, sym("check_circle"), h("span", {}, "Clear ticked"))),
+          h("button", { class: "chip tile", disabled: !bought.length, onclick: () => { const ticked = bought; save(toBuy); toast(plural(ticked.length, "ticked item") + " cleared", () => save([...Settings.shopping, ...ticked])); } }, sym("check_circle"), h("span", {}, "Clear ticked"))),
         !list.length ? h("p", { class: "muted pad" }, "Your list is empty. Tap the microphone and say what you need, or tap Shopping list on a recipe.") : null,
         h("div", { class: "aisles" }, [...groups, ...(bought.length ? [["In the basket", bought]] : [])].map(([a, xs]) =>
           h("div", { class: "aislegroup" }, h("div", { class: "aisle" }, a.toUpperCase()), h("ul", { class: "shoplist" }, xs.map(item))))));
@@ -995,7 +1078,11 @@
         onclick: async () => { await Reader.again(r.id); toast("Reading again with the stronger model…"); render(); } }, icon("again")));
     if (queue) actions.unshift(h("button", { class: "linkbtn", onclick: () => { reviewSkipped.add(r.id); nextToCheck(r.id); } }, "Skip"));
     actions.push(h("button", { class: "iconbtn", "aria-label": "Delete", onclick: async () => {
-      if (await choose("Delete this recipe?", "The recipe and its photos will be removed from this phone.", [["Delete", true]])) { await Store.remove(r.id); go("#/"); }
+      if (await choose("Delete this recipe?", "The recipe and its photos will be removed from this phone.", [["Delete", true]])) {
+        const gone = await Store.get(r.id); // the whole recipe, photos included, until the Undo goes
+        await Store.remove(r.id); go("#/");
+        if (gone) toast("Deleted " + (gone.title || "recipe"), async () => { await Store.put(gone); go(gone.status === STATUS.SAVED ? "#/r/" + gone.id : "#/"); });
+      }
     } }, icon("trash")));
 
     fill(main, 
@@ -1129,13 +1216,9 @@
         h("h2", {}, "Your collection"),
         h("p", {}, "Save every recipe as one file: a backup (to Files, iCloud Drive or Google Drive), or to load on the Android app or another phone with Import. Your dish photos are included (as smaller copies)."),
         h("div", { class: "row-btns" },
-          h("button", { class: "btn", onclick: async () => {
-            const data = await Collection.export();
-            const file = new File([JSON.stringify(data)], `recipe-pot-backup-${new Date().toISOString().slice(0, 10)}.json`, { type: "application/json" });
-            if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: "Recipe Pot backup" }); return; } catch (e) { if (e.name === "AbortError") return; } }
-            const a = h("a", { href: URL.createObjectURL(file), download: file.name }); document.body.append(a); a.click(); a.remove();
-          } }, "📤 Export all recipes"),
+          h("button", { class: "btn", onclick: () => exportAll().then((ok) => ok && settings()).catch((e) => toast("Couldn't save: " + e.message)) }, "📤 Export all recipes"),
           h("button", { class: "btn ghost", onclick: importFile }, "Restore / import")),
+        h("p", { class: "muted small" }, Settings.backedUp ? "Last backup: " + niceDate(iso(new Date(Settings.lastBackup))) + "." : "No backup made on this phone yet."),
         h("p", { class: "muted small" }, persisted ? "This phone keeps the recipes permanently ✓"
           : "Tip: add Recipe Pot to your Home Screen (Share → Add to Home Screen) so iPhone keeps your recipes permanently.")));
   }
@@ -1207,6 +1290,7 @@
     if (route === "edit") return edit(id);
     if (route === "check") return edit(id, true);
     if (route === "contents") return contents();
+    if (route === "book") return book(decodeURIComponent(location.hash.slice("#/book/".length)));
     if (route === "cook") return cook();
     if (route === "text") return textScreen();
     if (route === "settings") return settings();

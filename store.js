@@ -112,6 +112,16 @@
     /** The diet switch: "veg", "vegan", "jain", "nonveg", or "" for all. Applies on every screen. */
     get diet() { return localStorage.getItem("diet") || ""; },
     set diet(v) { try { localStorage.setItem("diet", v || ""); } catch {} },
+    /** When recipes were last exported (ms). Before the first export: when this phone started counting. */
+    get lastBackup() {
+      let v = +localStorage.getItem("lastBackup");
+      if (!v) { v = Date.now(); localStorage.setItem("lastBackup", String(v)); localStorage.setItem("neverBackedUp", "1"); }
+      return v;
+    },
+    set lastBackup(v) { localStorage.setItem("lastBackup", String(v)); localStorage.removeItem("neverBackedUp"); },
+    get backedUp() { return localStorage.getItem("neverBackedUp") !== "1"; },
+    get backupSnooze() { return +localStorage.getItem("backupSnooze") || 0; },
+    set backupSnooze(v) { localStorage.setItem("backupSnooze", String(v || 0)); },
     get tourSeen() { return localStorage.getItem("tourSeen") === "1"; },
     set tourSeen(v) { localStorage.setItem("tourSeen", v ? "1" : "0"); },
   };
